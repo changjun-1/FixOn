@@ -36,9 +36,9 @@ npm ci
 Copy-Item .env.example .env
 ```
 
-MySQL Workbench에서 관리자 계정으로 연결하고 `scripts/create-databases.sql`을 엽니다. 비밀번호 예시를 본인 값으로 변경한 다음 실행합니다. `fixon`과 `fixon_test` 두 DB 및 앱 전용 계정을 만듭니다. 같은 MySQL 서버 안의 DB 두 개이며 별도 서버를 두 개 설치하지 않습니다.
+MySQL 관리자 계정으로 `scripts/create-databases.sql`을 실행합니다. 과제 실행용 DB `sample`과 앱 전용 계정을 준비합니다.
 
-이미 같은 이름의 계정이 있으면 SQL의 CREATE USER IF NOT EXISTS는 비밀번호를 바꾸지 않습니다. 기존 비밀번호를 .env에 입력하거나 본인이 Workbench에서 계정을 조정하세요.
+이미 같은 이름의 계정이 있으면 SQL의 CREATE USER IF NOT EXISTS는 비밀번호를 바꾸지 않습니다. 기존 계정의 비밀번호가 다르면 로컬 MySQL 관리자로 계정 설정을 확인하세요.
 
 `.env`의 값을 실제 환경에 맞춥니다.
 
@@ -47,12 +47,12 @@ PORT=3000
 DB_HOST=127.0.0.1
 DB_PORT=3306
 DB_USER=fixon_user
-DB_PASSWORD=본인이설정한비밀번호
-DB_NAME=fixon
+DB_PASSWORD=1234
+DB_NAME=sample
 TEST_DB_NAME=fixon_test
 SECRET=32자이상의임의문자열로변경하세요_개발용
-SEED_ADMIN_PASSWORD=Admin123!
-SEED_USER_PASSWORD=Student123!
+SEED_ADMIN_PASSWORD=1234
+SEED_USER_PASSWORD=1234
 ```
 
 ```powershell
@@ -64,8 +64,8 @@ npm start
 
 | 계정 | 아이디 | seed 기본 비밀번호 | 역할 |
 |---|---|---|---|
-| 관리자 | admin | Admin123! | ADMIN |
-| 학생 | student | Student123! | USER |
+| 관리자 | admin | 1234 | ADMIN |
+| 학생 | student | 1234 | USER |
 
 위 비밀번호는 로컬 시연용입니다. 실제 사용자 서비스용으로 사용하지 마세요.
 
@@ -94,13 +94,13 @@ Nunjucks 화면을 사용하므로 프런트엔드 빌드 명령은 필요하지
 
 ## 테스트
 
-MySQL을 실행하고 `scripts/create-databases.sql`로 테스트 DB와 계정 권한까지 준비한 후 실행합니다.
+자동화 테스트를 실행할 때만 기본 설치 후 MySQL 관리자 계정으로 `scripts/create-test-database.sql`을 실행해 테스트 DB와 권한을 준비합니다.
 
 ```powershell
 npm test
 ```
 
-테스트는 **fixon_test의 테이블을 초기화**합니다. 이 DB에는 실제 데이터를 저장하지 마세요. NODE_ENV와 DB 이름을 검사한 후에만 초기화하며 서비스용 fixon DB는 초기화하지 않습니다. 각 테스트는 독립된 기본 데이터를 준비하고 API 응답과 실제 DB 상태를 검증합니다. 로그인 쿠키와 CSRF 토큰도 실제 절차로 전달합니다.
+테스트는 **fixon_test의 테이블을 초기화**합니다. 이 DB에는 실제 데이터를 저장하지 마세요. NODE_ENV와 DB 이름을 검사한 후에만 초기화하며 서비스용 sample DB는 초기화하지 않습니다. 각 테스트는 독립된 기본 데이터를 준비하고 API 응답과 실제 DB 상태를 검증합니다. 로그인 쿠키와 CSRF 토큰도 실제 절차로 전달합니다.
 
 검증 결과와 한계는 [docs/TEST_REPORT.md](docs/TEST_REPORT.md)를 참고하세요.
 
@@ -133,7 +133,7 @@ fixon/
 └── docs/                   # 구조 비교·API·ERD·테스트·시연 안내
 ```
 
-제공된 `step5 (1).zip`을 기준으로 구조를 맞췄습니다. 수업의 `routes/comment.js` 대신 FixOn의 업무 라우터를 구성했습니다. 모델 조회는 수업처럼 라우터에서 Sequelize 메서드를 호출합니다. 별도 Controller·Repository 계층은 도입하지 않았습니다. 복잡한 정비 상태 변경과 트랜잭션·이력 저장은 services/에 분리하고, 공통 입력·조회 함수는 routes/helpers.js에 모았습니다. 관리 화면은 공통 뷰 도구·입력 폼·표 렌더링·이벤트 처리 파일로 나눴습니다.
+업무 라우터는 Sequelize 모델을 조회합니다. 복잡한 정비 상태 변경과 트랜잭션·이력 저장은 services/에 분리하고, 공통 입력·조회 함수는 routes/helpers.js에 모았습니다. 관리 화면은 공통 뷰 도구·입력 폼·표 렌더링·이벤트 처리 파일로 나눴습니다.
 
 ## API 요청 예시
 
@@ -162,7 +162,7 @@ console.log(response.status, await response.json());
 | SECRET 오류 | .env의 SECRET을 32자 이상으로 설정 |
 | 403 보안 토큰 오류 | 페이지 새로고침, 세션 쿠키·X-CSRF-Token 확인 |
 | 409 삭제 오류 | 연결 신고·정비 기록 확인, 시설·분류는 비활성화 활용 |
-| 테스트 안전 검사 실패 | TEST_DB_NAME=fixon_test, DB_NAME=fixon 확인 |
+| 테스트 안전 검사 실패 | TEST_DB_NAME=fixon_test, DB_NAME=sample 확인 |
 | EADDRINUSE | 기존 앱 종료 또는 PORT 변경 |
 | 테이블 구조를 바꿨는데 반영 안 됨 | sync(force:false)는 스키마 마이그레이션이 아님. 데이터 보존 후 변경 SQL 작성 |
 
@@ -192,5 +192,3 @@ console.log(response.status, await response.json());
 신고 자체를 삭제하면 연결된 이력도 삭제됩니다. 법적 감사 로그 보존 시스템은 아닙니다.
 
 제출 전 시연 순서와 질문 답변은 [심사 시연 안내](docs/DEMO_GUIDE.md)를 참고하세요.
-
-교수님 원본과 파일별 대응 관계·유지한 확장 사항은 [구조 비교](docs/PROFESSOR_STRUCTURE.md)를 참고하세요.

@@ -22,8 +22,8 @@ async function seed() {
         await db.sequelize.sync({ force: false });
         await migrateWorkData(db.sequelize);
         for (const [id, name, role, password] of [
-            ["admin", "시설 관리자", "ADMIN", process.env.SEED_ADMIN_PASSWORD || "Admin123!"],
-            ["student", "김학생", "USER", process.env.SEED_USER_PASSWORD || "Student123!"],
+            ["admin", "시설 관리자", "ADMIN", process.env.SEED_ADMIN_PASSWORD || "1234"],
+            ["student", "김학생", "USER", process.env.SEED_USER_PASSWORD || "1234"],
         ])
             await db.User.findOrCreate({
                 where: { id },

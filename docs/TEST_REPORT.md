@@ -70,7 +70,7 @@ Tests:       57 passed, 57 total
 - 이력 도입 전 데이터는 소급 기록하지 않습니다.
 - 이력은 법적 감사 로그가 아니며, DB 직접 수정은 기록하지 않고 신고 삭제 시 함께 삭제됩니다.
 
-교수님 step5 구조 전환 후 app.js 직접 실행으로 Passport 로그인 → 신고 목록 조회 → 로그아웃을 브라우저에서 확인했습니다. 캡처는 screenshots/passport-structure-check.png입니다.
+app.js를 직접 실행해 Passport 로그인 → 신고 목록 조회 → 로그아웃을 브라우저에서 확인했습니다. 캡처는 screenshots/passport-structure-check.png입니다.
 
 
 ## 로그인·작업 화면 디자인 정리
