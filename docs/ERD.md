@@ -15,18 +15,21 @@ erDiagram
     PARTS ||--o{ STOCK_MOVEMENTS : tracks
     WORK_PART_USAGES o|--|| STOCK_MOVEMENTS : records
     USERS ||--o{ STOCK_MOVEMENTS : records
+    WORK_ORDERS ||--o{ WORK_SUBMISSIONS : contains
+    USERS o|--o{ WORK_SUBMISSIONS : submits
+    WORK_SUBMISSIONS o|--o| WORK_REVIEWS : reviewed_as
     WORK_ORDERS ||--o{ WORK_REVIEWS : receives
     USERS ||--o{ WORK_REVIEWS : reviews
 ```
 
 | 기존 경로 | 확장 입력 또는 응답 |
 |---|---|
-| GET /api/work-orders | 관리자는 전체, 일반 사용자는 배정된 작업만 조회 |
+| GET /api/work-orders | 관리자는 전체, 정비 담당자는 배정된 작업만 조회 |
 | GET /api/work-orders/summary | 작업 집계와 부품 목록 및 가용 재고 |
 | PATCH /api/work-orders/:id | `prerequisiteIds` 배열 또는 `stockReceipt: { code, name, quantity }` |
 | PATCH /api/work-orders/:id/assignee | `assigneeId`와 선택적 `supportIds` 배열 |
 | PATCH /api/work-orders/:id/status | `SUBMITTED`에 `resolutionNote`와 선택적 `parts: [{ partId, quantity }]`, 검수는 `COMPLETED` 승인 또는 `IN_PROGRESS` 반려와 `comment` |
-| GET /api/reports/:id | 기존 신고 정보와 작업별 배정·선행 작업·부품 사용·검수 |
+| GET /api/reports/:id | 기존 신고 정보와 작업별 배정·선행 작업·부품 사용·제출본·검수 |
 
 선행 작업은 같은 신고 안에서 지정하고 순환을 거절한다. 선행 작업이 승인돼야 후속
 작업을 시작할 수 있다. 부품 사용, 재고 차감, 출고 및 제출 상태는 같은 트랜잭션에서
@@ -45,7 +48,8 @@ erDiagram
     CATEGORIES ||--o{ REPORTS : classifies
     REPORTS ||--o{ WORK_ORDERS : creates
     REPORTS ||--o{ REPORT_HISTORIES : records
-    USERS o|--o{ WORK_ORDERS : assigned_to
+    USERS ||--o{ WORK_ASSIGNMENTS : participates
+    WORK_ORDERS ||--o{ WORK_ASSIGNMENTS : has
 ```
 
 ## 필드
@@ -55,7 +59,7 @@ erDiagram
 | users | id | VARCHAR(100), PK, 로그인 ID |
 | users | password | VARCHAR(100), NOT NULL, bcrypt 해시 |
 | users | name | VARCHAR(40), NOT NULL |
-| users | role | ENUM(USER, ADMIN), NOT NULL, 기본 USER |
+| users | role | ENUM(USER, ADMIN, TECHNICIAN), NOT NULL, 기본 USER |
 | facilities | id | INTEGER, PK, AUTO_INCREMENT |
 | facilities | name, building, room | VARCHAR(100), NOT NULL |
 | facilities | facilityType | VARCHAR(40), NOT NULL |
@@ -77,11 +81,12 @@ erDiagram
 | reports | imageUrl | VARCHAR(1000), NULL 허용 |
 | work_orders | id | INTEGER, PK, AUTO_INCREMENT |
 | work_orders | reportId | INTEGER, NOT NULL, FK reports.id |
-| work_orders | assigneeId | VARCHAR(100), NULL 허용, FK users.id |
 | work_orders | dueAt | DATETIME, NOT NULL |
 | work_orders | status | VARCHAR(20), NOT NULL, 기본 OPEN. 허용 상태에 SUBMITTED 포함 |
 | work_orders | resolutionNote | TEXT, NULL 허용, 완료 시 API에서 필수 검증 |
 | work_orders | completedAt | DATETIME, NULL 허용 |
+
+작업 API의 `assigneeId`와 `assignee`는 대표 배정에서 계산한다. 관리자는 회원 목록에서 일반 사용자와 정비 담당자 권한을 전환한다. 각 제출본은 처리 결과 원문을 보존하며 새 검수는 해당 제출본을 참조한다. 기존 검수 기록은 원래 제출본을 확인할 수 없는 경우 그대로 보존한다.
 
 시간은 서버와 DB 연결에서 UTC로 저장·전달하고 화면에서는 브라우저 현지 시간으로 표시한다. 화면의 datetime-local 입력은 JavaScript가 ISO UTC 문자열로 변환해 전송한다.
 

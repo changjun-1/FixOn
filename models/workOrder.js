@@ -13,6 +13,14 @@ module.exports = class WorkOrder extends Model {
                 },
                 resolutionNote: D.TEXT,
                 completedAt: D.DATE,
+                assigneeId: {
+                    type: D.VIRTUAL,
+                    get() { return this.getDataValue("assignments")?.find((item) => item.role === "LEAD")?.userId ?? null; },
+                },
+                assignee: {
+                    type: D.VIRTUAL,
+                    get() { return this.getDataValue("assignments")?.find((item) => item.role === "LEAD")?.user ?? null; },
+                },
             },
             { sequelize, modelName: "WorkOrder", tableName: "work_orders", indexes: [{ name: "work_orders_report_lookup", fields: ["reportId"] }] },
         );
@@ -24,6 +32,6 @@ module.exports = class WorkOrder extends Model {
         this.hasMany(db.WorkPartUsage, { foreignKey: "workOrderId", as: "partsUsed" });
         this.hasMany(db.WorkReview, { foreignKey: "workOrderId", as: "reviews" });
         this.belongsTo(db.Report, { foreignKey: "reportId" });
-        this.belongsTo(db.User, { foreignKey: "assigneeId", as: "assignee" });
+        this.hasMany(db.WorkSubmission, { foreignKey: "workOrderId", as: "submissions" });
     }
 };

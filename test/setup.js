@@ -3,7 +3,7 @@ const bcrypt = require("bcrypt");
 const { createDatabase } = require("../models");
 const { createApp } = require("../app");
 
-function suite() {
+function suite({ technicians = false } = {}) {
     const ctx = {};
     let ready = false;
     beforeAll(async () => {
@@ -29,8 +29,8 @@ function suite() {
         const password = await bcrypt.hash("Password123!", 4);
         await ctx.db.User.bulkCreate([
             { id: "admin", name: "관리자", role: "ADMIN", password },
-            { id: "student", name: "학생", role: "USER", password },
-            { id: "other", name: "다른 학생", role: "USER", password },
+            { id: "student", name: "학생", role: technicians ? "TECHNICIAN" : "USER", password },
+            { id: "other", name: "다른 학생", role: technicians ? "TECHNICIAN" : "USER", password },
         ]);
         ctx.facility = await ctx.db.Facility.create({
             name: "프로젝터",

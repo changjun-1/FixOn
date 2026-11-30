@@ -141,6 +141,9 @@
             record = records.find((x) => String(x.id) === b.dataset.id);
         b.disabled = true;
         try {
+            if (action === "member-role")
+                open("회원 권한 변경", field("role", "역할", "select",
+                    statuses(["USER", "TECHNICIAN"])), "save", record);
             if (action === "edit") {
                 await references();
                 form(record);
@@ -226,7 +229,7 @@
                         "assigneeId",
                         "담당자",
                         "select",
-                        users.map((u) => [u.id, u.name]),
+                        users.filter((u) => u.role === "TECHNICIAN").map((u) => [u.id, u.name]),
                     ) + field("supportInput", "지원 인력 ID (쉼표로 구분)", "text", null, false),
                     "save",
                     record,
@@ -311,7 +314,9 @@
             if (data.dueAt) data.dueAt = new Date(data.dueAt).toISOString();
             for (const key of ["description", "resolutionNote"])
                 if (data[key] === "") delete data[key];
+            if (kind === "users") data.id = editing.id;
             const url =
+                kind === "users" ? base :
                 mode === "create-work"
                     ? "/api/work-orders"
                     : base + (editing ? "/" + editing.id + suffix : "");

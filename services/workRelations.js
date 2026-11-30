@@ -7,12 +7,13 @@ function workRelations(db) {
         { association: "assignments", separate: true, include: [{ model: db.User, as: "user", attributes: userFields }] },
         { association: "dependencies", separate: true, include: [{ association: "prerequisite", attributes: ["id", "status"] }] },
         { association: "partsUsed", separate: true, include: ["part"] },
+        { association: "submissions", separate: true, order: [["id", "ASC"]], include: [{ association: "submitter", attributes: userFields }] },
         { association: "reviews", separate: true, include: [{ association: "reviewer", attributes: userFields }] },
     ];
 }
 
 async function canWork(db, work, actor, transaction) {
-    if (actor.role === "ADMIN" || work.assigneeId === actor.id) return true;
+    if (actor.role !== "TECHNICIAN") return actor.role === "ADMIN";
     return Boolean(await db.WorkAssignment.findOne({
         where: { workOrderId: work.id, userId: actor.id }, transaction,
     }));

@@ -16,6 +16,7 @@ window.FixOn = {
         URGENT: "긴급",
         USER: "일반 사용자",
         ADMIN: "관리자",
+        TECHNICIAN: "정비 담당자",
     },
     escape(v) {
         return String(v ?? "").replace(
@@ -85,11 +86,17 @@ window.FixOn = {
         const prerequisites = (work.dependencies || []).map((item) =>
             `#${item.prerequisiteId} · ${this.labels[item.prerequisite?.status] || "대기"}`);
         const parts = (work.partsUsed || []).map((item) => `${item.part?.name || item.partId} ${item.quantity}개`);
-        const reviews = [...(work.reviews || [])].sort((a, b) => a.id - b.id).map((item) =>
-            `${item.decision === "APPROVED" ? "승인" : "반려"} · ${item.reviewer?.name || item.reviewerId}${item.comment ? " · " + item.comment : ""}`);
+        const reviewText = (item) =>
+            `${item.decision === "APPROVED" ? "승인" : "반려"} · ${item.reviewer?.name || item.reviewerId}${item.comment ? " · " + item.comment : ""}`;
+        const reviews = new Map((work.reviews || []).filter((item) => item.submissionId)
+            .map((item) => [item.submissionId, item]));
+        const submissions = (work.submissions || []).map((item, index) =>
+            `${index + 1}차 · ${item.submitter?.name || "제출자 미기록"} · ${this.date(item.createdAt)} · ${item.resolutionNote} · ${reviews.has(item.id) ? reviewText(reviews.get(item.id)) : "검수 대기"}`);
+        const legacyReviews = (work.reviews || []).filter((item) => !item.submissionId).map(reviewText);
         const rows = [
             ["배정 인원", workers], ["선행 작업", prerequisites],
-            ["사용 부품", parts], ["검수 기록", reviews],
+            ["사용 부품", parts], ["제출·검수 이력", submissions],
+            ...(legacyReviews.length ? [["이전 검수 기록", legacyReviews]] : []),
         ];
         return `<dl>${rows.map(([label, values]) =>
             `<dt>${label}</dt><dd>${values.length ? values.map((value) => this.escape(value)).join("<br>") : "—"}</dd>`).join("")}</dl>`;

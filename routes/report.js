@@ -116,7 +116,7 @@ function createRouter(db) {
                 include: [...include, {
                     model: db.WorkOrder,
                     separate: true,
-                    include: [{ model: db.User, as: "assignee", attributes: ["id", "name"] }, ...workRelations(db)],
+                    include: workRelations(db),
                 }],
             });
             own(req, row);

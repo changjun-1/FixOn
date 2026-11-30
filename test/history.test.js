@@ -1,4 +1,4 @@
-const context = require("./setup")();
+const context = require("./setup")({ technicians: true });
 
 test("신고 접수 이력은 작성자와 함께 저장되고 본인·관리자만 조회한다", async () => {
     const response = await context.student.post("/api/reports", {

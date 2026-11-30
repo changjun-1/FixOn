@@ -17,6 +17,7 @@ function createDatabase(env = process.env.NODE_ENV || "development", isolated = 
         Part: "part",
         WorkPartUsage: "workPartUsage",
         StockMovement: "stockMovement",
+        WorkSubmission: "workSubmission",
         WorkReview: "workReview",
         Session: "session",
         ReportHistory: "reportHistory",

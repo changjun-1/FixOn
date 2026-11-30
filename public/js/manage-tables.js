@@ -83,8 +83,8 @@
                 ]),
             );
         return f.table(
-            ["아이디", "이름", "역할"],
-            rows.map((r) => [esc(r.id), esc(r.name), f.badge(r.role)]),
+            ["아이디", "이름", "역할", "권한 관리"],
+            rows.map((r) => [esc(r.id), esc(r.name), f.badge(r.role), r.role === "ADMIN" ? "—" : button("member-role", r.id, "권한 변경")]),
         );
     }
     FixOnManagement.table = table;

@@ -8,7 +8,7 @@ module.exports = class User extends Model {
                 password: { type: D.STRING(100), allowNull: false },
                 name: { type: D.STRING(40), allowNull: false },
                 role: {
-                    type: D.ENUM("USER", "ADMIN"),
+                    type: D.ENUM("USER", "ADMIN", "TECHNICIAN"),
                     allowNull: false,
                     defaultValue: "USER",
                 },
@@ -19,6 +19,5 @@ module.exports = class User extends Model {
 
     static associate(db) {
         this.hasMany(db.Report, { foreignKey: { name: "userId", allowNull: false }, onDelete: "RESTRICT" });
-        this.hasMany(db.WorkOrder, { foreignKey: { name: "assigneeId", allowNull: true }, onDelete: "RESTRICT" });
     }
 };

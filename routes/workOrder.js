@@ -11,15 +11,15 @@ function createRouter(db) {
     r.use(login);
     async function assignedTo(userId) {
         const assignments = await db.WorkAssignment.findAll({ where: { userId }, attributes: ["workOrderId"] });
-        return { [Op.or]: [{ assigneeId: userId }, { id: assignments.map((item) => item.workOrderId) }] };
+        return { id: assignments.map((item) => item.workOrderId) };
     }
     async function scope(req) {
+        if (req.user.role === "USER") fail(403, "정비 담당자와 관리자만 접근할 수 있습니다.");
         if (req.user.role !== "ADMIN") return assignedTo(req.user.id);
         return req.query.assigneeId ? assignedTo(text(req.query.assigneeId, "담당자", 100)) : {};
     }
     const include = [
         { model: db.Report, include: [db.Facility] },
-        { model: db.User, as: "assignee", attributes: ["id", "name"] },
         ...workRelations(db),
     ];
     const overdue = () => ({
@@ -142,20 +142,23 @@ function createRouter(db) {
             const assigneeId = text(req.body.assigneeId, "담당자 ID", 100);
             res.json(
                 await changeWork(db, id(req.params.id), req.user, "WORK_ASSIGNED", async (row, report, transaction) => {
-                    if (!(await db.User.findByPk(assigneeId, { transaction })))
-                        fail(404, "담당자가 존재하지 않습니다.");
                     if (!["OPEN", "ASSIGNED"].includes(row.status))
                         fail(409, "대기·배정 상태에서만 담당자를 변경할 수 있습니다.");
                     const support = req.body.supportIds ?? [];
                     if (!Array.isArray(support) || support.length > 30) fail(400, "지원 인력 목록을 확인하세요.");
                     const userIds = [...new Set([assigneeId, ...support.map((value) => text(value, "지원 인력", 100))])];
-                    if (await db.User.count({ where: { id: userIds }, transaction }) !== userIds.length)
-                        fail(404, "배정할 사용자를 찾을 수 없습니다.");
+                    const users = await db.User.findAll({
+                        where: { id: userIds }, order: [["id", "ASC"]],
+                        transaction, lock: transaction.LOCK.UPDATE,
+                    });
+                    if (users.length !== userIds.length) fail(404, "배정할 사용자를 찾을 수 없습니다.");
+                    if (users.some((user) => user.role !== "TECHNICIAN"))
+                        fail(400, "정비 담당자 권한을 가진 회원만 배정할 수 있습니다.");
                     await db.WorkAssignment.destroy({ where: { workOrderId: row.id }, transaction });
                     await db.WorkAssignment.bulkCreate(userIds.map((userId) => ({
                         workOrderId: row.id, userId, role: userId === assigneeId ? "LEAD" : "SUPPORT",
                     })), { transaction });
-                    return row.update({ assigneeId, status: "ASSIGNED" }, { transaction });
+                    return row.update({ status: "ASSIGNED" }, { transaction });
                 }),
             );
         }),

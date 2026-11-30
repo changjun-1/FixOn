@@ -1,4 +1,4 @@
-const c = require("./setup")();
+const c = require("./setup")({ technicians: true });
 const payload = () => ({
     reportId: c.report.id,
     dueAt: "2030-12-01T09:00:00Z",
@@ -37,6 +37,10 @@ test("배정, 선행 작업, 부품 사용, 검수가 기존 API에서 연결된
     expect(detail.status).toBe(200);
     expect(detail.body.WorkOrders[0].partsUsed[0].part.name).toBe("램프");
     expect(detail.body.WorkOrders[0].reviews.map((item) => item.decision).sort()).toEqual(["APPROVED", "REJECTED"]);
+    const { submissions, reviews } = detail.body.WorkOrders[0];
+    expect(submissions.map((item) => item.submitterId)).toEqual(["other", "student"]);
+    expect(reviews.find((item) => item.decision === "REJECTED").submissionId).toBe(submissions[0].id);
+    expect(reviews.find((item) => item.decision === "APPROVED").submissionId).toBe(submissions[1].id);
     expect((await part.reload()).stock).toBe(1);
     expect(await c.db.StockMovement.count()).toBe(2);
 });
@@ -68,7 +72,7 @@ test("없는 신고에 연결하는 작업은 404", async () => {
         404,
     );
 });
-test("일반 사용자는 본인 배정만 조회하고 정비 작업을 만들 수 없다", async () => {
+test("정비 담당자는 본인 배정만 조회하고 작업을 만들 수 없다", async () => {
     expect((await c.student.get("/api/work-orders")).body.data).toEqual([]);
     expect((await c.student.post("/api/work-orders", payload())).status).toBe(403);
 });
@@ -77,7 +81,7 @@ test("없는 담당자 거절·유효 담당자 배정", async () => {
         url = `/api/work-orders/${row.id}/assignee`;
     expect((await c.admin.patch(url, { assigneeId: "missing" })).status).toBe(404);
     expect((await c.admin.patch(url, { assigneeId: "student" })).body.status).toBe("ASSIGNED");
-    expect((await c.db.WorkOrder.findByPk(row.id)).assigneeId).toBe("student");
+    expect((await c.db.WorkAssignment.findOne({ where: { workOrderId: row.id, role: "LEAD" } })).userId).toBe("student");
 });
 test("잘못된 전이는 409, 완료 시 처리 결과와 신고 상태 동기화", async () => {
     const row = await work(),
@@ -157,4 +161,47 @@ test("다른 미완료 작업이 있으면 신고를 해결 완료로 닫지 않
         expect((await c.admin.patch(url + "/status", { status: "COMPLETED" })).status).toBe(200);
         expect((await c.db.Report.findByPk(c.report.id)).status).toBe(expected);
     }
+});
+
+test("관리자만 정비 권한을 부여하고 배정 중인 권한을 유지한다", async () => {
+    await c.db.User.update({ role: "USER" }, { where: { id: "other" } });
+    const row = await work();
+    const url = `/api/work-orders/${row.id}`;
+    expect((await c.other.get("/api/work-orders")).status).toBe(403);
+    expect((await c.other.patch("/api/users", { id: "other", role: "TECHNICIAN" })).status).toBe(403);
+    expect((await c.admin.patch(url + "/assignee", { assigneeId: "other" })).status).toBe(400);
+    expect((await c.admin.patch("/api/users", { id: "other", role: "TECHNICIAN" })).status).toBe(200);
+    expect((await c.admin.patch(url + "/assignee", { assigneeId: "other" })).body.assigneeId).toBe("other");
+    expect((await c.other.get(url)).status).toBe(200);
+    expect((await c.admin.patch("/api/users", { id: "other", role: "USER" })).status).toBe(409);
+    await expect(c.db.WorkAssignment.create({ workOrderId: row.id, role: "LEAD", userId: "student" }))
+        .rejects.toMatchObject({ name: "SequelizeUniqueConstraintError" });
+});
+
+test("기존 대표 담당자와 검수 대기 작업을 새 구조로 옮긴다", async () => {
+    const { DataTypes } = require("sequelize");
+    const { prepareWorkSchema, migrateWorkData } = require("../scripts/migrate-work-submissions");
+    const sequelize = c.db.sequelize;
+    const query = sequelize.getQueryInterface();
+    const row = await work();
+    await query.addColumn("work_orders", "assigneeId", {
+        type: DataTypes.STRING(100), references: { model: "users", key: "id" },
+    });
+    await sequelize.query("UPDATE work_orders SET assigneeId = ?, status = ?, resolutionNote = ? WHERE id = ?",
+        { replacements: ["student", "SUBMITTED", "기존 처리 결과", row.id] });
+    await c.db.User.update({ role: "USER" }, { where: { role: "TECHNICIAN" } });
+    await query.changeColumn("users", "role", {
+        type: DataTypes.ENUM("USER", "ADMIN"), allowNull: false, defaultValue: "USER",
+    });
+    await prepareWorkSchema(sequelize);
+    await migrateWorkData(sequelize);
+    await migrateWorkData(sequelize);
+    expect((await query.describeTable("work_orders")).assigneeId).toBeUndefined();
+    expect((await c.db.User.findByPk("student")).role).toBe("TECHNICIAN");
+    expect(await c.db.WorkSubmission.count()).toBe(1);
+    const url = `/api/work-orders/${row.id}`;
+    const result = await c.admin.get(url);
+    expect(result.body.assigneeId).toBe("student");
+    expect(result.body.submissions[0].resolutionNote).toBe("기존 처리 결과");
+    expect((await c.admin.patch(url + "/status", { status: "COMPLETED" })).status).toBe(200);
 });

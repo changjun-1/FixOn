@@ -124,7 +124,10 @@ if (require.main === module) {
     (async () => {
         try {
             await database.sequelize.authenticate();
+            const { prepareWorkSchema, migrateWorkData } = require("./scripts/migrate-work-submissions");
+            await prepareWorkSchema(database.sequelize);
             await database.sequelize.sync({ force: false });
+            await migrateWorkData(database.sequelize);
             await require("./scripts/migrate-work-orders")(database.sequelize);
             const server = await new Promise((resolve, reject) => {
                 const listener = app.listen(app.get("port"), "127.0.0.1", () => resolve(listener));

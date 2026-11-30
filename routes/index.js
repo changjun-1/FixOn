@@ -18,10 +18,10 @@ function createRouter() {
         ["users", "회원 목록", "users", true],
     ])
         r.get("/" + url, (req, res) => {
-            if (restricted && req.user.role !== "ADMIN")
+            if ((restricted && req.user.role !== "ADMIN") || (page === "workOrders" && req.user.role === "USER"))
                 return res.status(403).render("error.html", {
                     title: "접근 제한",
-                    message: "관리자 전용 화면입니다.",
+                    message: "이 화면에 접근할 권한이 없습니다.",
                 });
             res.render("manage.html", { title, page });
         });

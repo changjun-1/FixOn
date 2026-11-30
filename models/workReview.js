@@ -10,6 +10,7 @@ module.exports = class WorkReview extends Model {
 
     static associate(db) {
         this.belongsTo(db.WorkOrder, { as: "workOrder", foreignKey: { name: "workOrderId", allowNull: false }, onDelete: "RESTRICT" });
+        this.belongsTo(db.WorkSubmission, { as: "submission", foreignKey: { name: "submissionId", allowNull: true, unique: true }, onDelete: "RESTRICT" });
         this.belongsTo(db.User, { as: "reviewer", foreignKey: { name: "reviewerId", allowNull: false }, onDelete: "RESTRICT" });
     }
 };
