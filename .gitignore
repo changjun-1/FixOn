@@ -7,3 +7,6 @@ coverage/
 
 .env*
 .vercel/
+/프로젝트계획서_*.docx
+/.review-temp/
+/docs/REPORT_DRAFT.md
