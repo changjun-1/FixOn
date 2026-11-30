@@ -26,7 +26,7 @@ const base = {
 };
 
 module.exports = {
-    development: { ...defaults.development, ...base, database: process.env.DB_NAME || defaults.development.database },
-    production: { ...defaults.production, ...base, database: process.env.DB_NAME || defaults.production.database },
+    development: { ...defaults.development, ...base },
+    production: { ...defaults.production, ...base },
     test: { ...defaults.test, ...base, database: process.env.TEST_DB_NAME || defaults.test.database },
 };

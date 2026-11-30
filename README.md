@@ -48,7 +48,6 @@ DB_HOST=127.0.0.1
 DB_PORT=3306
 DB_USER=fixon_user
 DB_PASSWORD=1234
-DB_NAME=sample
 TEST_DB_NAME=fixon_test
 SECRET=32자이상의임의문자열로변경하세요_개발용
 SEED_ADMIN_PASSWORD=1234
@@ -161,7 +160,7 @@ console.log(response.status, await response.json());
 | SECRET 오류 | .env의 SECRET을 32자 이상으로 설정 |
 | 403 보안 토큰 오류 | 페이지 새로고침, 세션 쿠키·X-CSRF-Token 확인 |
 | 409 삭제 오류 | 연결 신고·정비 기록 확인, 시설·분류는 비활성화 활용 |
-| 테스트 안전 검사 실패 | TEST_DB_NAME=fixon_test, DB_NAME=sample 확인 |
+| 테스트 안전 검사 실패 | TEST_DB_NAME=fixon_test 확인 |
 | EADDRINUSE | 기존 앱 종료 또는 PORT 변경 |
 | 테이블 구조를 바꿨는데 반영 안 됨 | sync(force:false)는 스키마 마이그레이션이 아님. 데이터 보존 후 변경 SQL 작성 |
 
