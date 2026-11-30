@@ -15,7 +15,6 @@
 - 일반 사용자 본인 신고 관리, 관리자 전체 업무 관리
 - 검색·페이지네이션·통계·활성 변경·기한 초과 조회
 - 정비 담당자 배정, 상태 전이 검증, 작업 완료와 신고 완료의 트랜잭션 동기화
-- 라우터별 실제 MySQL API 테스트 및 화면 렌더링 테스트
 
 ## 준비 사항
 
@@ -49,7 +48,6 @@ DB_PORT=3306
 DB_USER=fixon_user
 DB_PASSWORD=1234
 DB_NAME=sample
-TEST_DB_NAME=fixon_test
 SECRET=32자이상의임의문자열로변경하세요_개발용
 SEED_ADMIN_PASSWORD=1234
 SEED_USER_PASSWORD=1234
@@ -76,7 +74,6 @@ npm start
 | npm start | 서버 실행 |
 | npm run dev | nodemon 개발 실행 |
 | npm run seed | 테이블·시연 데이터 준비 |
-| npm test | 실제 MySQL 테스트 DB에서 테스트 순차 실행 |
 | npm run check | 전체 JavaScript 구문 검사 |
 
 Nunjucks 화면을 사용하므로 프런트엔드 빌드 명령은 필요하지 않습니다.
@@ -91,18 +88,6 @@ Nunjucks 화면을 사용하므로 프런트엔드 빌드 명령은 필요하지
 6. 신고 상세에서 해결 완료와 처리 결과 확인
 
 시설과 분류의 등록·수정·삭제는 관리자만 가능합니다. 일반 사용자는 본인 신고만 조회하고 REPORTED 상태에서 수정·삭제할 수 있습니다. 담당자로 배정된 일반 회원도 작업 변경 권한은 없으며, 관리자가 정비 기록을 관리합니다.
-
-## 테스트
-
-자동화 테스트를 실행할 때만 기본 설치 후 MySQL 관리자 계정으로 `scripts/create-test-database.sql`을 실행해 테스트 DB와 권한을 준비합니다.
-
-```powershell
-npm test
-```
-
-테스트는 **fixon_test의 테이블을 초기화**합니다. 이 DB에는 실제 데이터를 저장하지 마세요. NODE_ENV와 DB 이름을 검사한 후에만 초기화하며 서비스용 sample DB는 초기화하지 않습니다. 각 테스트는 독립된 기본 데이터를 준비하고 API 응답과 실제 DB 상태를 검증합니다. 로그인 쿠키와 CSRF 토큰도 실제 절차로 전달합니다.
-
-검증 결과와 한계는 [docs/TEST_REPORT.md](docs/TEST_REPORT.md)를 참고하세요.
 
 ## 프로젝트 구조
 
@@ -128,9 +113,8 @@ fixon/
 ├── services/               # 정비 트랜잭션·처리 이력
 ├── public/                 # CSS와 브라우저 JavaScript
 ├── views/                  # Nunjucks 화면
-├── test/                   # 단위·인증·업무 API·화면 테스트
 ├── scripts/                # DB 준비·시연 데이터·구문 검사
-└── docs/                   # 구조 비교·API·ERD·테스트·시연 안내
+└── docs/                   # API·ERD·시연 안내
 ```
 
 업무 라우터는 Sequelize 모델을 조회합니다. 복잡한 정비 상태 변경과 트랜잭션·이력 저장은 services/에 분리하고, 공통 입력·조회 함수는 routes/helpers.js에 모았습니다. 관리 화면은 공통 뷰 도구·입력 폼·표 렌더링·이벤트 처리 파일로 나눴습니다.
@@ -162,7 +146,6 @@ console.log(response.status, await response.json());
 | SECRET 오류 | .env의 SECRET을 32자 이상으로 설정 |
 | 403 보안 토큰 오류 | 페이지 새로고침, 세션 쿠키·X-CSRF-Token 확인 |
 | 409 삭제 오류 | 연결 신고·정비 기록 확인, 시설·분류는 비활성화 활용 |
-| 테스트 안전 검사 실패 | TEST_DB_NAME=fixon_test, DB_NAME=sample 확인 |
 | EADDRINUSE | 기존 앱 종료 또는 PORT 변경 |
 | 테이블 구조를 바꿨는데 반영 안 됨 | sync(force:false)는 스키마 마이그레이션이 아님. 데이터 보존 후 변경 SQL 작성 |
 

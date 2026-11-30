@@ -56,7 +56,6 @@ http://localhost:3000/auth/kakao/callback
 
 ## 검증
 
-`npx jest test/social.test.js --runInBand`로 외부 API를 모의한 인증 흐름을 검사합니다.
 실제 로그인은 각 서비스의 키와 Redirect URI를 등록한 뒤 브라우저에서 확인해야 합니다.
 
 공식 문서:
