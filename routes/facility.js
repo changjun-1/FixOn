@@ -56,7 +56,11 @@ function createRouter(db) {
             const f = await get(db.Facility, req.params.id);
             const where = { facilityId: f.id };
             if (req.user.role !== "ADMIN") where.userId = req.user.id;
-            await list(db.WorkOrder, req, res, {}, [{ model: db.Report, where, required: true }]);
+            await list(db.WorkOrder, req, res, {}, [{ model: db.Report, where, required: true }], (work) => {
+                const data = work.toJSON();
+                if (req.user.role !== "ADMIN" && work.status !== "COMPLETED") delete data.resolutionNote;
+                return data;
+            });
         }),
     );
     r.get(

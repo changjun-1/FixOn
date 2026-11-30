@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node app.js",
     "dev": "nodemon app.js",
+    "db:prepare": "node scripts/prepare-database.js",
     "seed": "node scripts/seed.js",
     "test": "jest --runInBand",
     "check": "node scripts/check.js"

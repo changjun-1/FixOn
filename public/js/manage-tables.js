@@ -74,8 +74,9 @@
                             : ""),
                     button("work-detail", r.id, "상세") +
                         (admin && !["COMPLETED", "CANCELLED", "SUBMITTED"].includes(r.status)
-                            ? button("edit", r.id, "수정") + button("stock", r.id, "부품 입고")
+                            ? button("edit", r.id, "수정")
                             : "") +
+                        (admin ? button("stock", r.id, "부품 입고") : "") +
                         (admin && ["OPEN", "ASSIGNED"].includes(r.status)
                             ? button("assignee", r.id, "배정") + button("dependencies", r.id, "선행 작업")
                             : "") +

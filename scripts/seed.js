@@ -1,6 +1,6 @@
 const bcrypt = require("bcrypt");
 const { createDatabase } = require("../models");
-const { prepareWorkSchema, migrateWorkData } = require("./migrate-work-submissions");
+const prepareDatabase = require("./prepare-database");
 
 async function seed() {
     if (process.env.NODE_ENV === "production") {
@@ -18,9 +18,7 @@ async function seed() {
     }
     const db = createDatabase();
     try {
-        await prepareWorkSchema(db.sequelize);
-        await db.sequelize.sync({ force: false });
-        await migrateWorkData(db.sequelize);
+        await prepareDatabase(db);
         for (const [id, name, role, password] of [
             ["admin", "시설 관리자", "ADMIN", process.env.SEED_ADMIN_PASSWORD || "1234"],
             ["student", "김학생", "USER", process.env.SEED_USER_PASSWORD || "1234"],

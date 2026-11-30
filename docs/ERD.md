@@ -13,7 +13,7 @@ erDiagram
     WORK_ORDERS ||--o{ WORK_PART_USAGES : consumes
     PARTS ||--o{ WORK_PART_USAGES : used
     PARTS ||--o{ STOCK_MOVEMENTS : tracks
-    WORK_PART_USAGES o|--|| STOCK_MOVEMENTS : records
+    WORK_PART_USAGES o|--o{ STOCK_MOVEMENTS : records
     USERS ||--o{ STOCK_MOVEMENTS : records
     WORK_ORDERS ||--o{ WORK_SUBMISSIONS : contains
     USERS o|--o{ WORK_SUBMISSIONS : submits
@@ -26,16 +26,18 @@ erDiagram
 |---|---|
 | GET /api/work-orders | 관리자는 전체, 정비 담당자는 배정된 작업만 조회 |
 | GET /api/work-orders/summary | 작업 집계와 부품 목록 및 가용 재고 |
-| PATCH /api/work-orders/:id | `prerequisiteIds` 배열 또는 `stockReceipt: { code, name, quantity }` |
+| PATCH /api/work-orders/:id | `prerequisiteIds` 배열 또는 `stockReceipt: { requestId, code, name, quantity }` |
 | PATCH /api/work-orders/:id/assignee | `assigneeId`와 선택적 `supportIds` 배열 |
-| PATCH /api/work-orders/:id/status | `SUBMITTED`에 `resolutionNote`와 선택적 `parts: [{ partId, quantity }]`, 검수는 `COMPLETED` 승인 또는 `IN_PROGRESS` 반려와 `comment` |
+| PATCH /api/work-orders/:id/status | `SUBMITTED`에 `resolutionNote`와 선택적 `parts: [{ partId, quantity }]`, 검수는 `submissionId`와 `COMPLETED` 승인 또는 `IN_PROGRESS` 반려를 전송한다. 반려에는 `comment`가 필요하다 |
 | GET /api/reports/:id | 기존 신고 정보와 작업별 배정·선행 작업·부품 사용·제출본·검수 |
 
 선행 작업은 같은 신고 안에서 지정하고 순환을 거절한다. 선행 작업이 승인돼야 후속
 작업을 시작할 수 있다. 부품 사용, 재고 차감, 출고 및 제출 상태는 같은 트랜잭션에서
-저장한다. 반려는 실제 사용한 부품의 출고를 취소하지 않는다. 취소되지 않은 작업이
+저장한다. 재작업에서 동일 부품을 추가 사용하면 작업별 사용량을 누적하고 출고는 건별로 남긴다. 입고 기록의 요청 번호는 중복 입고를 방지한다. 반려는 실제 사용한 부품의 출고를 취소하지 않는다. 취소되지 않은 작업이
 하나 이상 있고 모두 완료되면 신고가 해결 완료된다. 기존 완료 작업은 당시의 완료
 상태를 인정하며, 기존 담당자도 자신의 작업에 접근할 수 있다.
+
+로그인 시도 제한 테이블 `login_attempts`는 IP와 시간 구간으로 만든 해시, 시도 횟수와 만료 시간을 저장한다.
 
 배포용 추가 테이블 `sessions`: sid VARCHAR(128) PK, data MEDIUMTEXT NOT NULL, expires DATETIME NOT NULL (인덱스). 서버 간 로그인 세션 공유에 사용하며 업무 라우터·API 개수에는 포함하지 않는다. 로컬은 기존 메모리 세션을 기본으로 유지한다.
 

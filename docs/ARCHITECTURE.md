@@ -13,7 +13,7 @@ flowchart TB
     A --> F["facility.js · 시설 API 7개"]
     A --> C["category.js · 분류 API 7개"]
     A --> W["workOrder.js · 정비 API 8개"]
-    A --> U["user.js · 회원 5개 + CSRF 보조 1개"]
+    A --> U["user.js · 회원 6개 + CSRF 보조 1개"]
     R & F & C & W & U --> M["Sequelize 모델 · models/"]
     W --> S["services/workOrder.js · 상태 전이·행 잠금"]
     R & S --> H["services/reportHistory.js · 동일 트랜잭션 이력"]
@@ -35,7 +35,7 @@ Express와 Nunjucks, Sequelize 모델을 사용하는 수업 기본 구조다. �
 
 - app.js가 앱 구성·DB 준비·서버 시작을 담당하고 앱 자체를 내보낸다. 앱 구성 함수인 createApp도 내보낸다.
 - models/index.js가 모델의 init을 호출한 뒤 associate를 호출하고, DB와 모델을 내보낸다.
-- passport/index.js가 회원 ID 직렬화·역직렬화와 local/kakao/google 전략을 등록한다.
+- passport/index.js가 회원 ID 직렬화·역직렬화와 local/kakao 전략을 등록한다.
 - routes/auth.js가 인증 요청을 받고 각 Router는 교수님처럼 Router 객체를 내보낸다. createRouter가 라우터의 DB 연결을 받는다.
 - services/workOrder.js는 부모 신고 → 작업 순서의 잠금, 변경과 이력의 원자적 저장, 상태 전이를 담당한다.
 - services/reportHistory.js는 기록할 업무 필드만 선택한다. 토큰·비밀번호는 저장하지 않는다.

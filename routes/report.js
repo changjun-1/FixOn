@@ -14,6 +14,22 @@ function createRouter(db) {
             fail(403, "본인 신고만 접근할 수 있습니다.");
     };
     const include = [{ model: db.Facility }, { model: db.Category }];
+
+    function publicWork(work) {
+        return {
+            id: work.id, reportId: work.reportId, status: work.status, dueAt: work.dueAt,
+            completedAt: work.completedAt,
+            resolutionNote: work.status === "COMPLETED" ? work.resolutionNote : null,
+        };
+    }
+
+    function publicHistory(row) {
+        const status = (snapshot) => snapshot && { status: snapshot.status, reportStatus: snapshot.reportStatus };
+        return {
+            id: row.id, reportId: row.reportId, workOrderId: row.workOrderId,
+            action: row.action, createdAt: row.createdAt, before: status(row.before), after: status(row.after),
+        };
+    }
     async function inputs(body, partial = false) {
         const data = {};
         for (const [k, max] of Object.entries({ title: 150, description: 10000 }))
@@ -66,17 +82,16 @@ function createRouter(db) {
         "/stats",
         wrap(async (req, res) => {
             const where = req.user.role === "ADMIN" ? {} : { userId: req.user.id };
-            const rows = await db.Report.findAll({
-                where,
-                attributes: ["status", "priority"],
-                raw: true,
-            });
+            const [groups, urgent] = await Promise.all([
+                db.Report.count({ where, group: ["status"] }),
+                db.Report.count({ where: { ...where, priority: "URGENT" } }),
+            ]);
             const counts = Object.fromEntries(states.map((s) => [s, 0]));
-            for (const row of rows) counts[row.status]++;
+            for (const row of groups) counts[row.status] = Number(row.count);
             res.json({
-                total: rows.length,
+                total: Object.values(counts).reduce((total, count) => total + count, 0),
                 ...counts,
-                urgent: rows.filter((x) => x.priority === "URGENT").length,
+                urgent,
             });
         }),
     );
@@ -106,22 +121,36 @@ function createRouter(db) {
         wrap(async (req, res) => {
             const report = await get(db.Report, req.params.id);
             own(req, report);
-            await list(db.ReportHistory, req, res, { reportId: report.id });
+            const assignedIds = new Set();
+            if (req.user.role === "TECHNICIAN") {
+                const assignments = await db.WorkAssignment.findAll({
+                    where: { userId: req.user.id }, attributes: ["workOrderId"],
+                    include: [{ association: "workOrder", where: { reportId: report.id }, attributes: [] }],
+                });
+                for (const assignment of assignments) assignedIds.add(assignment.workOrderId);
+            }
+            await list(db.ReportHistory, req, res, { reportId: report.id }, [], (row) =>
+                req.user.role === "ADMIN" || !row.workOrderId || assignedIds.has(row.workOrderId)
+                    ? row : publicHistory(row));
+
         }),
     );
     r.get(
         "/:id",
         wrap(async (req, res) => {
-            const row = await get(db.Report, req.params.id, {
-                include: [...include, {
-                    model: db.WorkOrder,
-                    separate: true,
-                    include: workRelations(db),
-                }],
-            });
+            const row = await get(db.Report, req.params.id, { include });
             own(req, row);
+            const works = await db.WorkOrder.findAll({
+                where: { reportId: row.id },
+                order: [["id", "ASC"]],
+                include: req.user.role === "USER" ? [] : workRelations(),
+            });
             const detail = row.toJSON();
-            detail.WorkOrders.sort((first, second) => first.id - second.id);
+            detail.WorkOrders = works.map((work) => {
+                const assigned = req.user.role === "TECHNICIAN" &&
+                    work.assignments.some((assignment) => assignment.userId === req.user.id);
+                return req.user.role === "ADMIN" || assigned ? work.toJSON() : publicWork(work);
+            });
             res.json({ ...detail, WorkOrder: detail.WorkOrders[0] || null });
         }),
     );

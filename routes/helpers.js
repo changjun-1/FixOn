@@ -50,7 +50,7 @@ function page(q) {
     return { p, size, offset: p * size };
 }
 
-async function list(Model, req, res, where = {}, include = []) {
+async function list(Model, req, res, where = {}, include = [], serialize = (row) => row) {
     const { p, size, offset } = page(req.query);
     const sorts = { newest: ["createdAt", "DESC"], oldest: ["createdAt", "ASC"] };
     const order = sorts[req.query.sort || "newest"];
@@ -64,7 +64,7 @@ async function list(Model, req, res, where = {}, include = []) {
         order: [order, ["id", order[1]]],
     });
     res.json({
-        data: rows,
+        data: rows.map(serialize),
         pagination: {
             page: p,
             size,

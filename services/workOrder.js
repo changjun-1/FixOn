@@ -1,7 +1,8 @@
 const { workSnapshot, recordHistory } = require("./reportHistory");
 
-const { checkDependencies, useParts } = require("./workRelations");
-const { fail, text } = require("../routes/helpers");
+const { checkDependencies } = require("./workRelations");
+const { useParts } = require("./inventory");
+const { fail, id, text } = require("../routes/helpers");
 
 const transitions = {
     OPEN: ["CANCELLED"],
@@ -28,11 +29,22 @@ async function changeWork(db, value, actor, action, change) {
             where: { workOrderId: work.id }, transaction,
             include: [{ association: "user", attributes: ["id", "name"] }],
         }));
-        await loadAssignments();
-        const before = workSnapshot(work, report);
+        const snapshotWork = async () => {
+            await loadAssignments();
+            const dependencies = await db.WorkDependency.findAll({
+                where: { workOrderId: work.id }, attributes: ["prerequisiteId"],
+                order: [["prerequisiteId", "ASC"]], transaction,
+            });
+            return { ...workSnapshot(work, report),
+                supportIds: work.getDataValue("assignments")
+                    .filter((assignment) => assignment.role === "SUPPORT")
+                    .map((assignment) => assignment.userId).sort(),
+                prerequisiteIds: dependencies.map((dependency) => dependency.prerequisiteId),
+            };
+        };
+        const before = await snapshotWork();
         const result = await change(work, report, transaction);
-        await loadAssignments();
-        const after = workSnapshot(work, report);
+        const after = await snapshotWork();
         after.assigneeName = work.assignee?.name ?? null;
         await recordHistory(db, actor, report.id, action, before,
             after, transaction, work.id);
@@ -47,10 +59,10 @@ async function setWorkStatus(db, work, report, status, input, actor, transaction
     if ((reviewing || ["CANCELLED", "OPEN"].includes(status)) && actor.role !== "ADMIN")
         fail(403, "관리자만 검수·취소·재개할 수 있습니다.");
     const data = { status };
-    if (status === "IN_PROGRESS" || status === "SUBMITTED")
+    if (!reviewing && (status === "IN_PROGRESS" || status === "SUBMITTED"))
         await checkDependencies(db, work, transaction);
     if (status === "SUBMITTED") {
-        data.resolutionNote = text(input.resolutionNote || work.resolutionNote, "처리 결과", 10000);
+        data.resolutionNote = text(input.resolutionNote, "처리 결과", 10000);
         await db.WorkSubmission.create({
             workOrderId: work.id, submitterId: actor.id, resolutionNote: data.resolutionNote,
         }, { transaction });
@@ -61,7 +73,10 @@ async function setWorkStatus(db, work, report, status, input, actor, transaction
         const submission = await db.WorkSubmission.findOne({
             where: { workOrderId: work.id }, order: [["id", "DESC"]], transaction,
         });
-        if (!submission) fail(409, "검수할 제출본이 없습니다.");
+        if (!submission || submission.id !== id(input.submissionId))
+            fail(409, "검수할 제출본이 변경되었습니다. 작업 상세를 다시 불러오세요.");
+        if (approved && submission.submitterId === actor.id)
+            fail(403, "본인이 제출한 결과는 다른 관리자가 승인해야 합니다.");
         await db.WorkReview.create({
             workOrderId: work.id, submissionId: submission.id, reviewerId: actor.id,
             decision: approved ? "APPROVED" : "REJECTED",

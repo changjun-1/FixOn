@@ -1,3 +1,4 @@
+const { createApp } = require("../app");
 const request = require("supertest");
 const context = require("./setup")();
 
@@ -22,4 +23,17 @@ test("Passport 역직렬화는 삭제된 회원의 세션을 로그인으로 인
         .send({ id: "other", password: "Password123!" })).status).toBe(200);
     await context.db.User.destroy({ where: { id: "other" } });
     expect((await agent.get("/api/users/me")).status).toBe(401);
+});
+
+test("로그인 제한은 두 로그인 주소와 여러 서버에서 공유된다", async () => {
+    const agents = [request.agent(context.app), request.agent(createApp(context.db))];
+    const tokens = await Promise.all(agents.map(async (agent) => (await agent.get("/api/users/csrf")).body.csrfToken));
+    await context.db.LoginAttempt.update({ attempts: 19 }, { where: {} });
+    const login = (index, url) => agents[index].post(url).set("X-CSRF-Token", tokens[index])
+        .send({ id: "student", password: "wrong-password" });
+    expect((await login(0, "/auth/login")).status).toBe(401);
+    const blocked = await login(1, "/api/users/login");
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers["retry-after"])).toBeGreaterThan(0);
+    expect(blocked.headers["x-request-id"]).toBeTruthy();
 });

@@ -16,7 +16,7 @@ test("배정, 선행 작업, 부품 사용, 검수가 기존 API에서 연결된
     expect((await c.student.patch(secondUrl + "/status", { status: "IN_PROGRESS" })).status).toBe(409);
     expect((await c.other.get("/api/work-orders")).body.data.map((item) => item.id)).toEqual([first.id]);
     expect((await c.other.get(secondUrl)).status).toBe(403);
-    expect((await c.admin.patch(firstUrl, { stockReceipt: { code: "LAMP", name: "램프", quantity: 2 } })).status).toBe(200);
+    expect((await c.admin.patch(firstUrl, { stockReceipt: { requestId: "initial-lamp-receipt", code: "LAMP", name: "램프", quantity: 2 } })).status).toBe(200);
     const part = await c.db.Part.findOne({ where: { code: "LAMP" } });
     expect((await c.other.patch(firstUrl + "/status", { status: "IN_PROGRESS" })).status).toBe(200);
     const submission = { status: "SUBMITTED", resolutionNote: "교체 완료" };
@@ -29,9 +29,21 @@ test("배정, 선행 작업, 부품 사용, 검수가 기존 API에서 연결된
         ...submission, parts: [{ partId: part.id, quantity: 1 }],
     })).status).toBe(200);
     expect((await c.other.patch(firstUrl + "/status", { status: "COMPLETED" })).status).toBe(403);
-    expect((await c.admin.patch(firstUrl + "/status", { status: "IN_PROGRESS", comment: "작동 확인 필요" })).status).toBe(200);
-    expect((await c.student.patch(firstUrl + "/status", submission)).status).toBe(200);
-    expect((await c.admin.patch(firstUrl + "/status", { status: "COMPLETED" })).status).toBe(200);
+    const firstSubmission = (await c.admin.get(firstUrl)).body.submissions[0];
+    expect((await c.admin.patch(firstUrl + "/status", {
+        status: "IN_PROGRESS", submissionId: firstSubmission.id, comment: "작동 확인 필요",
+    })).status).toBe(200);
+    expect((await c.student.patch(firstUrl + "/status", {
+        ...submission, parts: [{ partId: part.id, quantity: 1 }],
+    })).status).toBe(200);
+    const secondSubmission = (await c.admin.get(firstUrl)).body.submissions[1];
+    expect((await c.admin.patch(firstUrl + "/status", { status: "COMPLETED" })).status).toBe(400);
+    expect((await c.admin.patch(firstUrl + "/status", {
+        status: "COMPLETED", submissionId: firstSubmission.id,
+    })).status).toBe(409);
+    expect((await c.admin.patch(firstUrl + "/status", {
+        status: "COMPLETED", submissionId: secondSubmission.id,
+    })).status).toBe(200);
     expect((await c.student.patch(secondUrl + "/status", { status: "IN_PROGRESS" })).status).toBe(200);
     const detail = await c.student.get("/api/reports/" + c.report.id);
     expect(detail.status).toBe(200);
@@ -41,8 +53,9 @@ test("배정, 선행 작업, 부품 사용, 검수가 기존 API에서 연결된
     expect(submissions.map((item) => item.submitterId)).toEqual(["other", "student"]);
     expect(reviews.find((item) => item.decision === "REJECTED").submissionId).toBe(submissions[0].id);
     expect(reviews.find((item) => item.decision === "APPROVED").submissionId).toBe(submissions[1].id);
-    expect((await part.reload()).stock).toBe(1);
-    expect(await c.db.StockMovement.count()).toBe(2);
+    expect(detail.body.WorkOrders[0].partsUsed[0].quantity).toBe(2);
+    expect((await part.reload()).stock).toBe(0);
+    expect(await c.db.StockMovement.count({ where: { type: "OUT" } })).toBe(2);
 });
 
 async function work() {
@@ -92,13 +105,14 @@ test("잘못된 전이는 409, 완료 시 처리 결과와 신고 상태 동기�
     expect((await c.admin.patch(url + "/status", { status: "SUBMITTED" })).status).toBe(400);
     expect(
         (
-            await c.admin.patch(url + "/status", {
+            await c.student.patch(url + "/status", {
                 status: "SUBMITTED",
                 resolutionNote: "전원 장치 교체",
             })
         ).status,
     ).toBe(200);
-    expect((await c.admin.patch(url + "/status", { status: "COMPLETED" })).status).toBe(200);
+    const submission = await c.db.WorkSubmission.findOne({ where: { workOrderId: row.id } });
+    expect((await c.admin.patch(url + "/status", { status: "COMPLETED", submissionId: submission.id })).status).toBe(200);
     expect((await c.db.Report.findByPk(c.report.id)).status).toBe("RESOLVED");
     expect((await c.db.WorkOrder.findByPk(row.id)).completedAt).not.toBeNull();
     expect((await c.admin.patch(url + "/status", { status: "IN_PROGRESS" })).status).toBe(409);
@@ -155,10 +169,11 @@ test("다른 미완료 작업이 있으면 신고를 해결 완료로 닫지 않
         const url = "/api/work-orders/" + item.id;
         expect((await c.admin.patch(url + "/assignee", { assigneeId: "student" })).status).toBe(200);
         expect((await c.admin.patch(url + "/status", { status: "IN_PROGRESS" })).status).toBe(200);
-        expect((await c.admin.patch(url + "/status", {
+        expect((await c.student.patch(url + "/status", {
             status: "SUBMITTED", resolutionNote: "처리 완료",
         })).status).toBe(200);
-        expect((await c.admin.patch(url + "/status", { status: "COMPLETED" })).status).toBe(200);
+        const submission = await c.db.WorkSubmission.findOne({ where: { workOrderId: item.id } });
+        expect((await c.admin.patch(url + "/status", { status: "COMPLETED", submissionId: submission.id })).status).toBe(200);
         expect((await c.db.Report.findByPk(c.report.id)).status).toBe(expected);
     }
 });
@@ -203,5 +218,60 @@ test("기존 대표 담당자와 검수 대기 작업을 새 구조로 옮긴다
     const result = await c.admin.get(url);
     expect(result.body.assigneeId).toBe("student");
     expect(result.body.submissions[0].resolutionNote).toBe("기존 처리 결과");
-    expect((await c.admin.patch(url + "/status", { status: "COMPLETED" })).status).toBe(200);
+    expect((await c.admin.patch(url + "/status", {
+        status: "COMPLETED", submissionId: result.body.submissions[0].id,
+    })).status).toBe(200);
+});
+
+test("같은 입고 요청을 동시에 보내도 재고가 한 번만 증가한다", async () => {
+    const row = await work();
+    const url = `/api/work-orders/${row.id}`;
+    await c.admin.patch(url + "/status", { status: "CANCELLED" });
+    const receipt = { requestId: "delivery-1", code: "LAMP", name: "램프", quantity: 3 };
+    const responses = await Promise.all([
+        c.admin.patch(url, { stockReceipt: receipt }),
+        c.admin.patch(url, { stockReceipt: receipt }),
+    ]);
+    expect(responses.map((response) => response.status)).toEqual([200, 200]);
+    expect((await c.admin.patch(url, { stockReceipt: { ...receipt, quantity: 4 } })).status).toBe(409);
+    expect((await c.db.Part.findOne({ where: { code: receipt.code } })).stock).toBe(3);
+    expect(await c.db.StockMovement.count()).toBe(1);
+    expect(await c.db.Part.count()).toBe(1);
+    expect((await c.db.WorkOrder.findByPk(row.id)).status).toBe("CANCELLED");
+});
+
+test("관리자가 자신의 제출본을 승인할 수 없다", async () => {
+    const row = await work();
+    const url = `/api/work-orders/${row.id}`;
+    await c.admin.patch(url + "/assignee", { assigneeId: "student" });
+    await c.admin.patch(url + "/status", { status: "IN_PROGRESS" });
+    expect((await c.admin.patch(url + "/status", {
+        status: "SUBMITTED", resolutionNote: "관리자 대행 결과",
+    })).status).toBe(200);
+    const submission = await c.db.WorkSubmission.findOne({ where: { workOrderId: row.id } });
+    expect((await c.admin.patch(url + "/status", { status: "COMPLETED", submissionId: submission.id })).status).toBe(403);
+    expect(await c.db.WorkReview.count()).toBe(0);
+});
+
+test("신고 작성자는 공개 진행 상황과 승인된 결과만 조회한다", async () => {
+    await c.db.Report.update({ userId: "other" }, { where: { id: c.report.id } });
+    const row = await work();
+    const url = `/api/work-orders/${row.id}`;
+    const reportUrl = `/api/reports/${c.report.id}`;
+    await c.admin.patch(url + "/assignee", { assigneeId: "student" });
+    await c.student.patch(url + "/status", { status: "IN_PROGRESS" });
+    await c.student.patch(url + "/status", { status: "SUBMITTED", resolutionNote: "승인되면 공개할 내용" });
+    const pending = await c.other.get(reportUrl);
+    expect(pending.body.WorkOrders[0]).toMatchObject({ status: "SUBMITTED", resolutionNote: null });
+    expect(pending.body.WorkOrders[0]).not.toHaveProperty("submissions");
+    const history = await c.other.get(reportUrl + "/history");
+    expect(history.body.data[0].after).not.toHaveProperty("resolutionNote");
+    const submitted = await c.db.WorkSubmission.findOne({ where: { workOrderId: row.id } });
+    const approval = await c.admin.patch(url + "/status", {
+        status: "COMPLETED", submissionId: submitted.id, comment: "내부 검수 의견",
+    });
+    expect(approval.status).toBe(200);
+    const completed = await c.other.get(reportUrl);
+    expect(completed.body.WorkOrders[0]).toMatchObject({ status: "COMPLETED", resolutionNote: "승인되면 공개할 내용" });
+    expect(completed.body.WorkOrders[0]).not.toHaveProperty("reviews");
 });

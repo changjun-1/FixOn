@@ -3,9 +3,11 @@ const { Model, DataTypes: D } = require("sequelize");
 module.exports = class StockMovement extends Model {
     static init(sequelize) {
         return super.init({
+            requestId: { type: D.STRING(64), allowNull: true },
             quantity: { type: D.INTEGER, allowNull: false },
             type: { type: D.ENUM("IN", "OUT"), allowNull: false },
-        }, { sequelize, modelName: "StockMovement", tableName: "stock_movements" });
+        }, { sequelize, modelName: "StockMovement", tableName: "stock_movements",
+            indexes: [{ name: "stock_movements_request_id", unique: true, fields: ["requestId"] }], });
     }
 
     static associate(db) {

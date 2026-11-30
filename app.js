@@ -1,5 +1,7 @@
 require("dotenv").config({ quiet: true });
 const path = require("path");
+const { randomUUID } = require("crypto");
+const limitLocalLogin = require("./middleware/loginRateLimit");
 const express = require("express");
 const session = require("express-session");
 const nunjucks = require("nunjucks");
@@ -33,6 +35,8 @@ function createApp(db = database) {
     app.set("view engine", "html");
     if (process.env.NODE_ENV !== "test") app.use(require("morgan")("dev"));
     app.use((req, res, next) => {
+        res.locals.requestId = randomUUID();
+        res.setHeader("X-Request-Id", res.locals.requestId);
         res.setHeader("X-Content-Type-Options", "nosniff");
         res.setHeader("X-Frame-Options", "DENY");
         res.setHeader(
@@ -74,6 +78,7 @@ function createApp(db = database) {
     app.use(authentication.initialize());
     app.use(authentication.session());
     app.use(csrf);
+    app.post(["/auth/login", "/api/users/login"], limitLocalLogin(db));
     app.use((req, res, next) => {
         res.locals.user = req.user;
         next();
@@ -109,7 +114,8 @@ function createApp(db = database) {
                 : status === 409 && !err.status
                   ? "중복 데이터 또는 연결된 기록이 있습니다."
                   : err.message;
-        if (status === 500 && process.env.NODE_ENV !== "test") console.error(err);
+        if (status === 500 && process.env.NODE_ENV !== "test")
+            console.error({ requestId: res.locals.requestId, method: req.method, status, error: err.name });
         if (req.path.startsWith("/api/")) return res.status(status).json({ error: message });
         res.status(status).render("error.html", { title: "오류", message });
     });
@@ -123,12 +129,7 @@ module.exports.createApp = createApp;
 if (require.main === module) {
     (async () => {
         try {
-            await database.sequelize.authenticate();
-            const { prepareWorkSchema, migrateWorkData } = require("./scripts/migrate-work-submissions");
-            await prepareWorkSchema(database.sequelize);
-            await database.sequelize.sync({ force: false });
-            await migrateWorkData(database.sequelize);
-            await require("./scripts/migrate-work-orders")(database.sequelize);
+            await require("./scripts/prepare-database")(database);
             const server = await new Promise((resolve, reject) => {
                 const listener = app.listen(app.get("port"), "127.0.0.1", () => resolve(listener));
                 listener.once("error", reject);

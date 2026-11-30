@@ -1,11 +1,14 @@
 const { Op } = require("sequelize");
 const { id, text, fail } = require("../routes/helpers");
 
-function workRelations(db) {
+function workRelations({ summary = false } = {}) {
     const userFields = ["id", "name"];
-    return [
-        { association: "assignments", separate: true, include: [{ model: db.User, as: "user", attributes: userFields }] },
+    const includes = [
+        { association: "assignments", separate: true, include: [{ association: "user", attributes: userFields }] },
         { association: "dependencies", separate: true, include: [{ association: "prerequisite", attributes: ["id", "status"] }] },
+    ];
+    if (summary) return includes;
+    return [...includes,
         { association: "partsUsed", separate: true, include: ["part"] },
         { association: "submissions", separate: true, order: [["id", "ASC"]], include: [{ association: "submitter", attributes: userFields }] },
         { association: "reviews", separate: true, include: [{ association: "reviewer", attributes: userFields }] },
@@ -58,27 +61,4 @@ async function checkDependencies(db, work, transaction) {
     if (waiting) fail(409, "선행 작업이 모두 승인된 뒤 진행할 수 있습니다.");
 }
 
-async function receivePart(db, input, actor, transaction) {
-    const code = text(input?.code, "부품 코드", 40).toUpperCase();
-    const name = text(input?.name, "부품 이름", 100);
-    const quantity = id(input?.quantity);
-    const [part] = await db.Part.findOrCreate({ where: { code }, defaults: { name, stock: 0 }, transaction });
-    await part.increment("stock", { by: quantity, transaction });
-    await db.StockMovement.create({ partId: part.id, actorId: actor.id, type: "IN", quantity }, { transaction });
-}
-
-async function useParts(db, work, entries, actor, transaction) {
-    if (!Array.isArray(entries) || entries.length > 50) fail(400, "부품 사용 목록을 확인하세요.");
-    const items = entries.map((entry) => ({ partId: id(entry?.partId), quantity: id(entry?.quantity) }));
-    items.sort((a, b) => a.partId - b.partId);
-    for (const { partId, quantity } of items) {
-        const part = await db.Part.findByPk(partId, { transaction, lock: transaction.LOCK.UPDATE });
-        if (!part) fail(404, "부품을 찾을 수 없습니다.");
-        if (part.stock < quantity) fail(409, "부품 재고가 부족합니다.");
-        await part.decrement("stock", { by: quantity, transaction });
-        const usage = await db.WorkPartUsage.create({ workOrderId: work.id, partId, quantity }, { transaction });
-        await db.StockMovement.create({ partId, usageId: usage.id, actorId: actor.id, type: "OUT", quantity }, { transaction });
-    }
-}
-
-module.exports = { workRelations, canWork, setDependencies, checkDependencies, receivePart, useParts };
+module.exports = { workRelations, canWork, setDependencies, checkDependencies };

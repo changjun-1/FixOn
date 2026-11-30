@@ -10,7 +10,7 @@
 - page 기본 0, size 기본 10·최대 100, sort=newest(기본) 또는 oldest.
 - Path의 :id는 1 이상 정수. 회원·담당자 ID는 문자열이다.
 - *는 필수, ?는 선택. 수정 요청은 최소 하나의 허용 필드를 전달한다. 서버는 허용 필드만 저장한다.
-- 400 입력 오류, 401 미로그인·로그인 실패, 403 권한·CSRF 오류, 404 대상 없음, 409 중복·참조·상태 충돌, 500 내부 오류.
+- 400 입력 오류, 401 미로그인·로그인 실패, 403 권한·CSRF 오류, 404 대상 없음, 409 중복·참조·상태 충돌, 429 로그인 시도 제한, 500 내부 오류. 응답의 `X-Request-Id`로 요청을 식별한다.
 - 204는 응답 본문이 없고, 오류 본문은 {"error":"설명"}이다. 비밀번호·해시·세션 비밀값은 응답하지 않는다.
 
 ```json
@@ -301,18 +301,18 @@
 
 | Method | Endpoint | 기능 | 권한 | 성공 |
 |---|---|---|---|---|
-| GET | /api/work-orders | 작업 목록 | 관리자 | 200 목록 + Report/Facility + assignee |
+| GET | /api/work-orders | 작업 목록 | 관리자·배정된 정비 담당자 | 200 목록 + Report/Facility + assignee |
 | POST | /api/work-orders | 작업 생성 | 관리자 | 201 작업 |
-| GET | /api/work-orders/overdue | 기한 초과 미완료 작업 | 관리자 | 200 목록 + Report/Facility + assignee |
-| GET | /api/work-orders/summary | 작업 통계 | 관리자 | 200 통계 |
-| GET | /api/work-orders/:id | 작업 상세 | 관리자 | 200 작업 + Report/Facility + assignee |
-| PATCH | /api/work-orders/:id | 작업 정보 수정 | 관리자 | 200 수정 작업 |
-| PATCH | /api/work-orders/:id/status | 작업 상태 변경 | 관리자 | 200 수정 작업 |
+| GET | /api/work-orders/overdue | 기한 초과 미완료 작업 | 관리자·배정된 정비 담당자 | 200 목록 + Report/Facility + assignee |
+| GET | /api/work-orders/summary | 작업 통계 | 관리자·정비 담당자 | 200 통계 |
+| GET | /api/work-orders/:id | 작업 상세 | 관리자·배정된 정비 담당자 | 200 작업 + Report/Facility + assignee |
+| PATCH | /api/work-orders/:id | 작업 수정·선행 작업 설정·부품 입고 | 관리자 | 200 수정 작업 |
+| PATCH | /api/work-orders/:id/status | 작업 진행·제출·검수 | 관리자·배정된 정비 담당자 | 200 수정 작업 |
 | PATCH | /api/work-orders/:id/assignee | 담당자 배정 | 관리자 | 200 수정 작업 |
 
 ### GET /api/work-orders
 
-작업 목록. 인증·권한: 관리자.
+작업 목록. 관리자는 전체, 정비 담당자는 본인에게 배정된 작업만 조회한다.
 
 - Path: 없음
 - Query: keyword(신고 제목), status, assigneeId, page, size, sort
@@ -332,7 +332,7 @@
 
 ### GET /api/work-orders/overdue
 
-기한 초과 미완료 작업. 인증·권한: 관리자.
+기한 초과 미완료 작업. 관리자는 전체, 정비 담당자는 본인에게 배정된 작업만 조회한다.
 
 - Path: 없음
 - Query: page, size, sort
@@ -342,7 +342,7 @@
 
 ### GET /api/work-orders/summary
 
-작업 통계. 인증·권한: 관리자.
+작업 통계. 관리자는 전체, 정비 담당자는 본인에게 배정된 작업만 조회한다.
 
 - Path: 없음
 - Query: 없음
@@ -352,7 +352,7 @@
 
 ### GET /api/work-orders/:id
 
-작업 상세. 인증·권한: 관리자.
+작업 상세. 관리자는 전체, 정비 담당자는 본인에게 배정된 작업만 조회한다.
 
 - Path: id (양의 정수)
 - Query: 없음
@@ -366,17 +366,21 @@
 
 - Path: id (양의 정수)
 - Query: 없음
-- Body: dueAt?, resolutionNote?
+- Body: `dueAt?`, `resolutionNote?`, `prerequisiteIds?`, `stockReceipt?: { requestId, code, name, quantity }`
+- 입고 요청 번호는 동일한 입고를 다시 보낼 때 재사용한다. 같은 관리자·부품 코드·수량으로 재전송하면 반영은 한 번이며, 같은 번호로 다른 요청을 보내면 409다.
+- 입고만 요청하면 작업 상태와 관계없이 처리되며, 해당 작업의 상태나 이력을 바꾸지 않는다.
 - 성공: 200 수정 작업
 - 오류: 400(입력), 401, 403, 참조·대상 없음 시 404, 중복·상태·참조 충돌 시 409
 
 ### PATCH /api/work-orders/:id/status
 
-작업 상태 변경. 인증·권한: 관리자.
+작업 상태 변경. 배정된 정비 담당자는 시작과 제출을 할 수 있다. 검수·취소·재개는 관리자 권한이 필요하다. 관리자가 대행으로 제출한 경우 같은 관리자는 해당 제출본을 승인할 수 없다.
 
 - Path: id (양의 정수)
 - Query: 없음
-- Body: status*, resolutionNote?(완료 시 필수)
+- Body: `status` 필수. `SUBMITTED`로 제출할 때 `resolutionNote`가 필요하며, `parts: [{ partId, quantity }]`는 이번에 추가로 사용한 수량을 나타낸다.
+- 검수할 때는 상세 화면에서 확인한 `submissionId`가 필요하다. `COMPLETED`는 승인, `IN_PROGRESS`는 반려다. 반려할 때는 `comment`가 필요하다.
+- 보고 있던 제출본과 현재 검수 대기 제출본이 다르면 409를 반환한다. 반려해도 실제 사용한 부품은 재고에 자동 복원되지 않는다.
 - 성공: 200 수정 작업
 - 오류: 400(입력), 401, 403, 참조·대상 없음 시 404, 중복·상태·참조 충돌 시 409
 
@@ -386,7 +390,7 @@
 
 - Path: id (양의 정수)
 - Query: 없음
-- Body: assigneeId*
+- Body: `assigneeId` 필수, `supportIds` 선택. 배정 대상은 정비 담당자 계정이어야 한다.
 - 성공: 200 수정 작업
 - 오류: 400(입력), 401, 403, 참조·대상 없음 시 404, 중복·상태·참조 충돌 시 409
 
@@ -399,8 +403,9 @@
 | POST | /api/users/logout | 없음 | 로그인·CSRF | 200 {message} |
 | GET | /api/users/me | 없음 | 로그인 | 200 {id,name,role} |
 | GET | /api/users | 없음 | 관리자 | 200 {data:[{id,name,role}]} |
+| PATCH | /api/users | id, role | 관리자 | 200 {id,role} |
 
-추가 보조 API GET /api/users/csrf는 인증 없이 200 {csrfToken}을 반환한다. 회원 업무 API 5개와 별개인 보안 토큰 발급 API다. 따라서 업무 31개 + 회원 기능 5개 + 보조 1개 = JSON API 37개다. 소셜 인증 시작·콜백 라우트 4개는 별도로 집계한다.
+추가 보조 API GET /api/users/csrf는 인증 없이 200 {csrfToken}을 반환한다. 회원 업무 API 6개와 별개인 보안 토큰 발급 API다. 업무 31개, 회원 기능 6개와 보조 1개를 합쳐 JSON API는 38개다. 카카오 인증 시작·콜백은 별도로 집계한다.
 
 회원 가입 id는 영문·숫자·밑줄·점·@·하이픈으로 3~100자, name은 1~40자다. 비밀번호는 8자 이상, 문자열 72자 및 UTF-8 72바이트 이하로 검증한다. 요청의 ADMIN 역할은 무시하고 USER로 가입한다. 중복 ID는 409, 잘못된 로그인은 401이다.
 
@@ -423,27 +428,31 @@ Cookie: fixon.sid=(로그인 쿠키)
 {"id":2,"facilityId":1,"categoryId":1,"userId":"student","title":"조명 고장","description":"불이 켜지지 않습니다.","priority":"NORMAL","status":"REPORTED","imageUrl":null,"createdAt":"2026-10-31T05:00:00.000Z","updatedAt":"2026-10-31T05:00:00.000Z"}
 ```
 
-### 작업 완료
+### 작업 제출 후 승인
 
 ```json
-{"status":"COMPLETED","resolutionNote":"전원 케이블 교체 후 정상 작동 확인"}
+{"status":"SUBMITTED","resolutionNote":"전원 케이블 교체 후 정상 작동 확인","parts":[{"partId":3,"quantity":1}]}
 ```
 
-PATCH /api/work-orders/1/status에 전송한다. 작업 상태는 COMPLETED, 연결 신고는 RESOLVED로 함께 저장한다. 배정·진행을 거치지 않으면 409다.
+배정된 정비 담당자가 `PATCH /api/work-orders/1/status`에 제출한다. 관리자는 `GET /api/work-orders/1`에서 검수할 제출본을 확인하고 같은 상태 변경 주소에 아래 요청을 보낸다. 취소되지 않은 작업이 하나 이상 있고 모두 완료됐을 때 신고가 `RESOLVED`로 바뀐다.
+
+```json
+{"status":"COMPLETED","submissionId":7}
+```
 
 ### 통계 응답
 
 신고: {total, REPORTED, CONFIRMED, IN_PROGRESS, RESOLVED, REJECTED, urgent}
 
-작업: {total, OPEN, ASSIGNED, IN_PROGRESS, COMPLETED, CANCELLED, overdue}
+작업: {total, OPEN, ASSIGNED, IN_PROGRESS, SUBMITTED, COMPLETED, CANCELLED, overdue, parts}
 
 통계 값은 DB 조회 결과로 계산하며 하드코딩하지 않는다. 기한 초과는 현재 시각보다 dueAt이 빠르고 COMPLETED·CANCELLED가 아닌 작업이다.
 
 ### 관계 포함 응답
 
 - 신고 목록: 신고 필드 + Facility(시설 객체) + Category(분류 객체)
-- 신고 상세: 위 필드 + WorkOrder(작업 객체 또는 null)
-- 정비 목록·상세: 작업 필드 + Report(신고와 Facility) + assignee({id,name} 또는 null)
+- 신고 상세: 위 필드 + `WorkOrders` 배열과 호환용 첫 작업 `WorkOrder`. 관리자와 해당 작업에 배정된 정비 담당자는 전체 작업 관계를, 나머지 신고 작성자는 작업 상태와 승인된 결과를 조회한다.
+- 정비 목록: 작업, 신고·시설, 담당자, 선행 작업. 정비 상세: 목록 필드에 사용 부품, 제출본, 검수 이력을 포함한다.
 - 시설 정비 이력: 작업 필드 + 해당 시설의 Report
 
 API 주소의 숫자는 실제 생성된 ID로 바꿔 사용한다. 예시 응답은 형태 설명이며 실제 테스트 결과를 대신하지 않는다.

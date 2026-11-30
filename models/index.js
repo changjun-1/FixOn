@@ -19,6 +19,7 @@ function createDatabase(env = process.env.NODE_ENV || "development", isolated = 
         StockMovement: "stockMovement",
         WorkSubmission: "workSubmission",
         WorkReview: "workReview",
+        LoginAttempt: "loginAttempt",
         Session: "session",
         ReportHistory: "reportHistory",
     })) {

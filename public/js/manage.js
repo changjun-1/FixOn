@@ -21,7 +21,8 @@
         users = [],
         editing = null,
         suffix = "",
-        mode = "";
+        mode = "",
+        stockRequestId = null;
     const { esc, options, statuses, select, field } = FixOnManagement;
     const reportStates = ["REPORTED", "CONFIRMED", "IN_PROGRESS", "RESOLVED", "REJECTED"],
         workStates = ["OPEN", "ASSIGNED", "IN_PROGRESS", "SUBMITTED", "COMPLETED", "CANCELLED"];
@@ -197,24 +198,25 @@
                     throw new Error(
                         "직접 변경할 수 있는 상태가 없습니다. 정비 작업에서 진행하세요.",
                     );
+                if (kind === "workOrders" && record.status === "SUBMITTED") {
+                    const work = await f.api(base + "/" + record.id);
+                    const submission = work.submissions?.at(-1);
+                    if (work.status !== "SUBMITTED" || !submission)
+                        throw new Error("작업 상태가 변경되었습니다. 목록을 새로고침하세요.");
+                    open("작업 검수",
+                        `<p class="wide">제출본 #${esc(submission.id)} · ${esc(submission.submitter?.name || "제출자 미기록")}</p>` +
+                        `<p class="wide description">${esc(submission.resolutionNote)}</p>` +
+                        field("status", "검수 결과", "select", [["COMPLETED", "승인"], ["IN_PROGRESS", "반려 · 재작업"]]) +
+                        field("comment", "검수 의견 (반려 시 필수)", "textarea", null, false),
+                        "review", { id: work.id, submissionId: submission.id }, "/status");
+                    return;
+                }
                 open(
-                    record.status === "SUBMITTED" ? "작업 검수" : "상태 변경",
-                    field("status", record.status === "SUBMITTED" ? "검수 결과" : "변경할 상태", "select",
-                        record.status === "SUBMITTED"
-                            ? [["COMPLETED", "승인"], ["IN_PROGRESS", "반려 · 재작업"]]
-                            : statuses(values)) +
-                        (kind === "workOrders"
-                            ? field(
-                                  "resolutionNote",
-                                  "처리 결과 (제출 시 필수)",
-                                  "textarea",
-                                  null,
-                                  false,
-                              ) + (record.status === "SUBMITTED"
-                                  ? field("comment", "검수 의견 (반려 시 필수)", "textarea", null, false)
-                                  : record.status === "IN_PROGRESS"
-                                      ? field("partsInput", "사용 부품 (번호:수량, 쉼표로 구분)", "text", null, false)
-                                      : "")
+                    "상태 변경",
+                    field("status", "변경할 상태", "select", statuses(values)) +
+                        (kind === "workOrders" && record.status === "IN_PROGRESS"
+                            ? field("resolutionNote", "처리 결과 (제출 시 필수)", "textarea", null, false) +
+                              field("partsInput", "이번 제출에서 추가로 사용한 부품 (번호:수량)", "text", null, false)
                             : ""),
                     "save",
                     record,
@@ -246,6 +248,8 @@
                     .map((item) => item.prerequisiteId).join(", ");
             }
             if (action === "stock") {
+                stockRequestId = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+                    (byte) => byte.toString(16).padStart(2, "0")).join("");
                 open("부품 입고",
                     field("stockCode", "부품 코드") + field("stockName", "부품 이름") +
                     field("stockQuantity", "수량", "number"), "save", record);
@@ -304,8 +308,9 @@
                 });
                 delete data.partsInput;
             }
+            if (mode === "review") data.submissionId = editing.submissionId;
             if (data.stockCode !== undefined) {
-                data.stockReceipt = { code: data.stockCode, name: data.stockName, quantity: data.stockQuantity };
+                data.stockReceipt = { requestId: stockRequestId, code: data.stockCode, name: data.stockName, quantity: data.stockQuantity };
                 for (const key of ["stockCode", "stockName", "stockQuantity"]) delete data[key];
             }
             for (const k of ["facilityId", "categoryId", "reportId"])

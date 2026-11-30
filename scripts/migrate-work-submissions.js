@@ -11,6 +11,11 @@ async function prepareWorkSchema(sequelize) {
                 allowNull: false, defaultValue: "USER",
             });
     }
+    if (tables.includes("stock_movements")) {
+        const columns = await query.describeTable("stock_movements");
+        if (!columns.requestId)
+            await query.addColumn("stock_movements", "requestId", { type: DataTypes.STRING(64), allowNull: true });
+    }
     if (tables.includes("work_assignments")) {
         const columns = await query.describeTable("work_assignments");
         if (!columns.leadSlot)

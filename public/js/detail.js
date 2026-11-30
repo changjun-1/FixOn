@@ -20,9 +20,9 @@
                     ? `<p>${before.status ? f.badge(before.status) + " → " : ""}${f.badge(after.status)}</p>` : "";
                 const priority = entry.action === "REPORT_PRIORITY_CHANGED"
                     ? `<p>${f.badge(before.priority)} → ${f.badge(after.priority)}</p>` : "";
-                const assignee = entry.action === "WORK_ASSIGNED"
+                const assignee = entry.action === "WORK_ASSIGNED" && after.assigneeName
                     ? `<p>정비 담당자: ${f.escape(after.assigneeName || "미배정")}</p>` : "";
-                return `<li><strong>${f.escape(actions[entry.action] || entry.action)}</strong><small>${f.escape(entry.actorName)} · ${f.date(entry.createdAt)}</small>${transition}${priority}${assignee}${after.resolutionNote ? `<p class="description">${f.escape(after.resolutionNote)}</p>` : ""}</li>`;
+                return `<li><strong>${f.escape(actions[entry.action] || entry.action)}</strong><small>${entry.actorName ? f.escape(entry.actorName) + " · " : ""}${f.date(entry.createdAt)}</small>${transition}${priority}${assignee}${after.resolutionNote ? `<p class="description">${f.escape(after.resolutionNote)}</p>` : ""}</li>`;
             }).join("");
             if (!page) history.innerHTML = html || '<li class="muted">아직 기록된 처리 이력이 없습니다.</li>';
             else history.insertAdjacentHTML("beforeend", html);
@@ -52,8 +52,8 @@
             <summary><strong>작업 #${f.escape(work.id)}</strong> ${f.badge(work.status)}
             <span>기한 ${f.date(work.dueAt)}</span></summary>
             <p class="description">${f.escape(work.resolutionNote || "아직 등록된 처리 결과가 없습니다.")}</p>
-            <p class="muted">주 담당자 · ${f.escape(work.assignee?.name || "미배정")}</p>
-            ${f.workRelations(work)}
+            ${work.assignments ? `<p class="muted">주 담당자 · ${f.escape(work.assignee?.name || "미배정")}</p>
+            ${f.workRelations(work)}` : ""}
         </details>`;
     }
 

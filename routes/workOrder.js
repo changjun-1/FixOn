@@ -3,7 +3,8 @@ const { admin, login } = require("../middleware/auth");
 const { Op, wrap, text, id, date, enumeration, get, list, fail } = require("./helpers");
 const { changeWork, setWorkStatus, syncReportStatus } = require("../services/workOrder");
 const { workSnapshot, recordHistory } = require("../services/reportHistory");
-const { workRelations, canWork, setDependencies, receivePart } = require("../services/workRelations");
+const { workRelations, canWork, setDependencies } = require("../services/workRelations");
+const { receivePart } = require("../services/inventory");
 const states = ["OPEN", "ASSIGNED", "IN_PROGRESS", "SUBMITTED", "COMPLETED", "CANCELLED"];
 
 function createRouter(db) {
@@ -18,10 +19,9 @@ function createRouter(db) {
         if (req.user.role !== "ADMIN") return assignedTo(req.user.id);
         return req.query.assigneeId ? assignedTo(text(req.query.assigneeId, "담당자", 100)) : {};
     }
-    const include = [
-        { model: db.Report, include: [db.Facility] },
-        ...workRelations(db),
-    ];
+    const reportInclude = { model: db.Report, include: [db.Facility] };
+    const include = [reportInclude, ...workRelations()];
+    const listInclude = [reportInclude, ...workRelations({ summary: true })];
     const overdue = () => ({
         dueAt: { [Op.lt]: new Date() },
         status: { [Op.notIn]: ["COMPLETED", "CANCELLED"] },
@@ -41,32 +41,29 @@ function createRouter(db) {
                 });
                 where[Op.and] = [{ reportId: { [Op.in]: matching.map((x) => x.id) } }];
             }
-            await list(db.WorkOrder, req, res, where, include);
+            await list(db.WorkOrder, req, res, where, listInclude);
         }),
     );
     r.get(
         "/overdue",
-        wrap(async (req, res) => list(db.WorkOrder, req, res, { ...overdue(), ...await scope(req) }, include)),
+        wrap(async (req, res) => list(db.WorkOrder, req, res, { ...overdue(), ...await scope(req) }, listInclude)),
     );
     r.get(
         "/summary",
         wrap(async (req, res) => {
-            const rows = await db.WorkOrder.findAll({
-                where: await scope(req),
-                attributes: ["status", "dueAt"],
-                raw: true,
-            });
-            const counts = Object.fromEntries(states.map((s) => [s, 0]));
-            for (const row of rows) counts[row.status]++;
+            const where = await scope(req);
+            const [groups, overdueCount, parts] = await Promise.all([
+                db.WorkOrder.count({ where, group: ["status"] }),
+                db.WorkOrder.count({ where: { ...where, ...overdue() } }),
+                db.Part.findAll({ order: [["code", "ASC"]] }),
+            ]);
+            const counts = Object.fromEntries(states.map((state) => [state, 0]));
+            for (const row of groups) counts[row.status] = Number(row.count);
             res.json({
-                total: rows.length,
-                parts: await db.Part.findAll({ order: [["code", "ASC"]] }),
+                total: Object.values(counts).reduce((total, count) => total + count, 0),
+                parts,
                 ...counts,
-                overdue: rows.filter(
-                    (x) =>
-                        !["COMPLETED", "CANCELLED"].includes(x.status) &&
-                        new Date(x.dueAt) < new Date(),
-                ).length,
+                overdue: overdueCount,
             });
         }),
     );
@@ -106,8 +103,9 @@ function createRouter(db) {
     r.get(
         "/:id",
         wrap(async (req, res) => {
-            const work = await get(db.WorkOrder, req.params.id, { include });
+            const work = await get(db.WorkOrder, req.params.id);
             if (!await canWork(db, work, req.user)) fail(403, "배정된 작업만 조회할 수 있습니다.");
+            await work.reload({ include });
             res.json(work);
         }),
     );
@@ -119,7 +117,13 @@ function createRouter(db) {
             if (req.body.dueAt !== undefined) data.dueAt = date(req.body.dueAt);
             if (req.body.resolutionNote !== undefined)
                 data.resolutionNote = text(req.body.resolutionNote, "처리 결과", 10000);
-            if (!Object.keys(data).length && req.body.prerequisiteIds === undefined && req.body.stockReceipt === undefined) fail(400, "수정할 필드가 없습니다.");
+            const hasWorkChanges = Object.keys(data).length || req.body.prerequisiteIds !== undefined;
+            if (!hasWorkChanges) {
+                if (req.body.stockReceipt === undefined) fail(400, "수정할 필드가 없습니다.");
+                const work = await get(db.WorkOrder, req.params.id, { include });
+                await db.sequelize.transaction((transaction) => receivePart(db, req.body.stockReceipt, req.user, transaction));
+                return res.json(work);
+            }
             res.json(
                 await changeWork(db, id(req.params.id), req.user, "WORK_UPDATED", async (row, report, transaction) => {
                     if (["COMPLETED", "CANCELLED", "SUBMITTED"].includes(row.status))
