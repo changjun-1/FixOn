@@ -1,7 +1,6 @@
 const { Router } = require("express");
-const { wrap, text } = require("./helpers");
-const { login } = require("../middleware/auth");
-const { loginSession } = require("../middleware/loginSession");
+const { login, wrap, text } = require("./helpers");
+const { loginSession } = require("../passport/loginSession");
 const { settings, validState } = require("../passport/social");
 
 function loginHandler(passport) {

@@ -2,7 +2,7 @@ const { workSnapshot, recordHistory } = require("./reportHistory");
 
 const { checkDependencies } = require("./workRelations");
 const { useParts } = require("./inventory");
-const { fail, id, text } = require("../routes/helpers");
+const { fail, id, text } = require("./helpers");
 
 const transitions = {
     OPEN: ["CANCELLED"],

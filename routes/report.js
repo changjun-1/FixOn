@@ -1,14 +1,13 @@
-const { workRelations } = require("../services/workRelations");
+const { workRelations } = require("./workRelations");
 const { Router } = require("express");
-const { login, admin } = require("../middleware/auth");
-const { Op, wrap, text, id, enumeration, get, list, keyword, fail } = require("./helpers");
-const { reportSnapshot, recordHistory } = require("../services/reportHistory");
+const { login, admin, Op, wrap, text, id, enumeration, get, list, keyword, fail } = require("./helpers");
+const { reportSnapshot, recordHistory } = require("./reportHistory");
 const priorities = ["LOW", "NORMAL", "HIGH", "URGENT"];
 const states = ["REPORTED", "CONFIRMED", "IN_PROGRESS", "RESOLVED", "REJECTED"];
 
 function createRouter(db) {
-    const r = Router();
-    r.use(login);
+    const router = Router();
+    router.use(login);
     const own = (req, report) => {
         if (req.user.role !== "ADMIN" && req.user.id !== report.userId)
             fail(403, "본인 신고만 접근할 수 있습니다.");
@@ -60,7 +59,7 @@ function createRouter(db) {
         }
         return data;
     }
-    r.get(
+    router.get(
         "/",
         wrap(async (req, res) => {
             const where = {};
@@ -78,7 +77,7 @@ function createRouter(db) {
             await list(db.Report, req, res, where, include);
         }),
     );
-    r.get(
+    router.get(
         "/stats",
         wrap(async (req, res) => {
             const where = req.user.role === "ADMIN" ? {} : { userId: req.user.id };
@@ -95,7 +94,7 @@ function createRouter(db) {
             });
         }),
     );
-    r.post(
+    router.post(
         "/",
         wrap(async (req, res) => {
             const data = await inputs(req.body);
@@ -116,7 +115,7 @@ function createRouter(db) {
             res.status(201).json(report);
         }),
     );
-    r.get(
+    router.get(
         "/:id/history",
         wrap(async (req, res) => {
             const report = await get(db.Report, req.params.id);
@@ -135,75 +134,73 @@ function createRouter(db) {
 
         }),
     );
-    r.get(
-        "/:id",
-        wrap(async (req, res) => {
-            const row = await get(db.Report, req.params.id, { include });
-            own(req, row);
-            const works = await db.WorkOrder.findAll({
-                where: { reportId: row.id },
-                order: [["id", "ASC"]],
-                include: req.user.role === "USER" ? [] : workRelations(),
-            });
-            const detail = row.toJSON();
-            detail.WorkOrders = works.map((work) => {
-                const assigned = req.user.role === "TECHNICIAN" &&
-                    work.assignments.some((assignment) => assignment.userId === req.user.id);
-                return req.user.role === "ADMIN" || assigned ? work.toJSON() : publicWork(work);
-            });
-            res.json({ ...detail, WorkOrder: detail.WorkOrders[0] || null });
-        }),
-    );
-    r.patch(
-        "/:id",
-        wrap(async (req, res) => {
-            const data = await inputs(req.body, true);
-            if (!Object.keys(data).length) fail(400, "수정할 필드가 없습니다.");
-            const result = await db.sequelize.transaction(async (transaction) => {
-                const row = await get(db.Report, req.params.id, {
-                    transaction,
-                    lock: transaction.LOCK.UPDATE,
-                });
+    router.route("/:id")
+        .get(
+            wrap(async (req, res) => {
+                const row = await get(db.Report, req.params.id, { include });
                 own(req, row);
-                if (req.user.role !== "ADMIN" && row.status !== "REPORTED")
-                    fail(409, "접수 상태에서만 수정할 수 있습니다.");
-                if (
-                    data.facilityId &&
-                    data.facilityId !== row.facilityId &&
-                    (await db.WorkOrder.count({
-                        where: { reportId: row.id },
+                const works = await db.WorkOrder.findAll({
+                    where: { reportId: row.id },
+                    order: [["id", "ASC"]],
+                    include: req.user.role === "USER" ? [] : workRelations(),
+                });
+                const detail = row.toJSON();
+                detail.WorkOrders = works.map((work) => {
+                    const assigned = req.user.role === "TECHNICIAN" &&
+                        work.assignments.some((assignment) => assignment.userId === req.user.id);
+                    return req.user.role === "ADMIN" || assigned ? work.toJSON() : publicWork(work);
+                });
+                res.json({ ...detail, WorkOrder: detail.WorkOrders[0] || null });
+            }),
+        )
+        .patch(
+            wrap(async (req, res) => {
+                const data = await inputs(req.body, true);
+                if (!Object.keys(data).length) fail(400, "수정할 필드가 없습니다.");
+                const result = await db.sequelize.transaction(async (transaction) => {
+                    const row = await get(db.Report, req.params.id, {
                         transaction,
-                    }))
-                )
-                    fail(409, "정비 작업이 있는 신고의 시설은 변경할 수 없습니다.");
-                const before = reportSnapshot(row);
-                await row.update(data, { transaction });
-                await recordHistory(db, req.user, row.id, "REPORT_UPDATED", before,
-                    reportSnapshot(row), transaction);
-                return row;
-            });
-            res.json(result);
-        }),
-    );
-    r.delete(
-        "/:id",
-        wrap(async (req, res) => {
-            await db.sequelize.transaction(async (transaction) => {
-                const row = await get(db.Report, req.params.id, {
-                    transaction,
-                    lock: transaction.LOCK.UPDATE,
+                        lock: transaction.LOCK.UPDATE,
+                    });
+                    own(req, row);
+                    if (req.user.role !== "ADMIN" && row.status !== "REPORTED")
+                        fail(409, "접수 상태에서만 수정할 수 있습니다.");
+                    if (
+                        data.facilityId &&
+                        data.facilityId !== row.facilityId &&
+                        (await db.WorkOrder.count({
+                            where: { reportId: row.id },
+                            transaction,
+                        }))
+                    )
+                        fail(409, "정비 작업이 있는 신고의 시설은 변경할 수 없습니다.");
+                    const before = reportSnapshot(row);
+                    await row.update(data, { transaction });
+                    await recordHistory(db, req.user, row.id, "REPORT_UPDATED", before,
+                        reportSnapshot(row), transaction);
+                    return row;
                 });
-                own(req, row);
-                if (req.user.role !== "ADMIN" && row.status !== "REPORTED")
-                    fail(409, "접수 상태에서만 삭제할 수 있습니다.");
-                if (await db.WorkOrder.count({ where: { reportId: row.id }, transaction }))
-                    fail(409, "정비 작업이 연결된 신고는 삭제할 수 없습니다.");
-                await row.destroy({ transaction });
-            });
-            res.status(204).end();
-        }),
-    );
-    r.patch(
+                res.json(result);
+            }),
+        )
+        .delete(
+            wrap(async (req, res) => {
+                await db.sequelize.transaction(async (transaction) => {
+                    const row = await get(db.Report, req.params.id, {
+                        transaction,
+                        lock: transaction.LOCK.UPDATE,
+                    });
+                    own(req, row);
+                    if (req.user.role !== "ADMIN" && row.status !== "REPORTED")
+                        fail(409, "접수 상태에서만 삭제할 수 있습니다.");
+                    if (await db.WorkOrder.count({ where: { reportId: row.id }, transaction }))
+                        fail(409, "정비 작업이 연결된 신고는 삭제할 수 없습니다.");
+                    await row.destroy({ transaction });
+                });
+                res.status(204).end();
+            }),
+        );
+    router.patch(
         "/:id/status",
         admin,
         wrap(async (req, res) => {
@@ -230,7 +227,7 @@ function createRouter(db) {
             res.json(result);
         }),
     );
-    r.patch(
+    router.patch(
         "/:id/priority",
         admin,
         wrap(async (req, res) => {
@@ -248,7 +245,7 @@ function createRouter(db) {
             res.json(row);
         }),
     );
-    return r;
+    return router;
 }
 
 module.exports = createRouter(require("../models"));

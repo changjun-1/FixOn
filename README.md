@@ -36,7 +36,7 @@ npm ci
 Copy-Item .env.example .env
 ```
 
-MySQL 관리자 계정으로 `scripts/create-databases.sql`을 실행합니다. 과제 실행용 DB `sample`과 앱 전용 계정을 준비합니다.
+MySQL 관리자 계정으로 `config/create-databases.sql`을 실행합니다. 과제 실행용 DB `sample`과 앱 전용 계정을 준비합니다.
 
 이미 같은 이름의 계정이 있으면 SQL의 CREATE USER IF NOT EXISTS는 비밀번호를 바꾸지 않습니다. 기존 계정의 비밀번호가 다르면 로컬 MySQL 관리자로 계정 설정을 확인하세요.
 
@@ -93,7 +93,7 @@ Nunjucks 화면을 사용하므로 프런트엔드 빌드 명령은 필요하지
 
 ## 테스트
 
-자동화 테스트를 실행할 때만 기본 설치 후 MySQL 관리자 계정으로 `scripts/create-test-database.sql`을 실행해 테스트 DB와 권한을 준비합니다.
+자동화 테스트를 실행할 때만 기본 설치 후 MySQL 관리자 계정으로 `config/create-test-database.sql`을 실행해 테스트 DB와 권한을 준비합니다.
 
 ```powershell
 npm test
@@ -109,28 +109,27 @@ fixon/
 ├── app.js                  # 교수님처럼 앱 구성·DB 연결·실행·앱 내보내기
 ├── config/
 │   ├── config.json         # 환경별 DB 기본 설정 (비밀번호 없음)
-│   └── config.js           # .env 접속 정보 결합
+│   ├── config.js           # .env 접속 정보 결합
+│   └── ...                 # DB 준비·마이그레이션·시연 데이터
 ├── models/                 # Model 클래스: static init · static associate
 ├── passport/
 │   ├── index.js            # serializeUser · deserializeUser · 전략 등록
 │   ├── local.js            # 아이디·비밀번호 로그인
 │   ├── kakao.js            # 카카오 로그인
-│   └── social.js           # 공통 state 검증·소셜 회원 처리
+│   ├── social.js           # 공통 state 검증·소셜 회원 처리
+│   └── ...                 # 로그인 제한과 세션 처리
 ├── routes/
 │   ├── auth.js             # 로그인·로그아웃·소셜 콜백
 │   ├── user.js             # 회원가입·조회, 기존 인증 API 호환
 │   ├── index.js            # 화면 라우터
-│   └── ...                 # 신고·시설·분류·정비 Router와 helpers
-├── middleware/             # 권한·CSRF·세션 저장소
-├── services/               # 정비 트랜잭션·처리 이력
+│   └── ...                 # 업무 라우터와 권한·정비·재고 보조 모듈
 ├── public/                 # CSS와 브라우저 JavaScript
 ├── views/                  # Nunjucks 화면
 ├── test/                   # 단위·인증·업무 API·화면 테스트
-├── scripts/                # DB 준비·시연 데이터·구문 검사
 └── docs/                   # 구조 비교·API·ERD·테스트·시연 안내
 ```
 
-업무 라우터는 Sequelize 모델을 조회합니다. 복잡한 정비 상태 변경과 트랜잭션·이력 저장은 services/에 분리하고, 공통 입력·조회 함수는 routes/helpers.js에 모았습니다. 관리 화면은 공통 뷰 도구·입력 폼·표 렌더링·이벤트 처리 파일로 나눴습니다.
+업무 라우터는 Sequelize 모델을 조회합니다. 정비 상태 변경과 이력 저장은 routes/의 업무 보조 모듈에 둡니다. 공통 권한 검사와 입력·조회 함수는 routes/helpers.js에서 제공합니다. 관리 화면은 공통 뷰 도구·입력 폼·표 렌더링·이벤트 처리 파일로 나눴습니다.
 
 ## API 요청 예시
 
@@ -188,4 +187,4 @@ console.log(response.status, await response.json());
 
 제출 전 시연 순서와 질문 답변은 [심사 시연 안내](docs/DEMO_GUIDE.md)를 참고하세요.
 
-일반 로그인은 두 로그인 주소를 합쳐 IP당 10분 구간에 20회까지 허용합니다. 배포 환경에서 `node scripts/cleanup-sessions.js`를 주기적으로 실행하면 만료된 세션과 로그인 시도 기록을 정리할 수 있습니다.
+일반 로그인은 두 로그인 주소를 합쳐 IP당 10분 구간에 20회까지 허용합니다. 배포 환경에서 `node config/cleanup-sessions.js`를 주기적으로 실행하면 만료된 세션과 로그인 시도 기록을 정리할 수 있습니다.

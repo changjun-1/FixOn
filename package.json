@@ -7,10 +7,12 @@
   "scripts": {
     "start": "node app.js",
     "dev": "nodemon app.js",
-    "db:prepare": "node scripts/prepare-database.js",
-    "seed": "node scripts/seed.js",
+    "db:prepare": "node config/prepare-database.js",
+    "seed": "node config/seed.js",
     "test": "jest --runInBand",
-    "check": "node scripts/check.js"
+    "test-unit": "jest --runInBand test/unit.test.js",
+    "test-api": "jest --runInBand --testPathIgnorePatterns=unit.test.js",
+    "check": "node test/check.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

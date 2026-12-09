@@ -1,5 +1,5 @@
 const { UniqueConstraintError } = require("sequelize");
-const { id, text, fail } = require("../routes/helpers");
+const { id, text, fail } = require("./helpers");
 
 async function receivePart(db, input, actor, transaction) {
     const requestId = text(input?.requestId, "입고 요청 번호", 64).toLowerCase();

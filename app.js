@@ -1,11 +1,12 @@
-require("dotenv").config({ quiet: true });
 const path = require("path");
+const dotenv = require("dotenv");
+dotenv.config({ quiet: true });
 const { randomUUID } = require("crypto");
-const limitLocalLogin = require("./middleware/loginRateLimit");
 const express = require("express");
+const morgan = require("morgan");
+const cookieParser = require("cookie-parser");
 const session = require("express-session");
 const nunjucks = require("nunjucks");
-const { csrf } = require("./middleware/auth");
 const passport = require("passport");
 const passportConfig = require("./passport");
 const database = require("./models");
@@ -16,6 +17,9 @@ const facilityRouter = require("./routes/facility");
 const categoryRouter = require("./routes/category");
 const workOrderRouter = require("./routes/workOrder");
 const indexRouter = require("./routes");
+const { csrf } = require("./routes/helpers");
+const limitLocalLogin = require("./passport/loginRateLimit");
+const { MySQLSessionStore } = require("./passport/sessionStore");
 
 function createApp(db = database) {
     if (!process.env.SECRET || process.env.SECRET.length < 32)
@@ -27,13 +31,13 @@ function createApp(db = database) {
     const deployed = process.env.NODE_ENV === "production";
     if (deployed) app.set("trust proxy", 1);
     app.disable("x-powered-by");
+    app.set("view engine", "html");
     nunjucks.configure(path.join(__dirname, "views"), {
         autoescape: true,
         express: app,
         watch: !deployed && process.env.NODE_ENV !== "test",
     });
-    app.set("view engine", "html");
-    if (process.env.NODE_ENV !== "test") app.use(require("morgan")("dev"));
+    if (process.env.NODE_ENV !== "test") app.use(morgan("dev"));
     app.use((req, res, next) => {
         res.locals.requestId = randomUUID();
         res.setHeader("X-Request-Id", res.locals.requestId);
@@ -49,11 +53,11 @@ function createApp(db = database) {
     app.use(
         express.json({ limit: "64kb" }),
         express.urlencoded({ extended: false, limit: "64kb" }),
-        require("cookie-parser")(),
+        cookieParser(),
     );
     const persistent = deployed || process.env.SESSION_STORE === "mysql";
     const store = persistent
-        ? new (require("./middleware/sessionStore").MySQLSessionStore)(db.Session)
+        ? new MySQLSessionStore(db.Session)
         : new session.MemoryStore();
     app.locals.sessionStore = store;
     app.use(
@@ -129,7 +133,7 @@ module.exports.createApp = createApp;
 if (require.main === module) {
     (async () => {
         try {
-            await require("./scripts/prepare-database")(database);
+            await require("./config/prepare-database")(database);
             const server = await new Promise((resolve, reject) => {
                 const listener = app.listen(app.get("port"), "127.0.0.1", () => resolve(listener));
                 listener.once("error", reject);

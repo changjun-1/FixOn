@@ -1,5 +1,5 @@
 const { Op } = require("sequelize");
-const { id, text, fail } = require("../routes/helpers");
+const { id, text, fail } = require("./helpers");
 
 function workRelations({ summary = false } = {}) {
     const userFields = ["id", "name"];

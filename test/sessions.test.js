@@ -1,5 +1,5 @@
 const c = require("./setup")();
-const { MySQLSessionStore } = require("../middleware/sessionStore");
+const { MySQLSessionStore } = require("../passport/sessionStore");
 
 function call(store, method, ...args) {
     return new Promise((resolve, reject) =>

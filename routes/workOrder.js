@@ -1,15 +1,14 @@
 const { Router } = require("express");
-const { admin, login } = require("../middleware/auth");
-const { Op, wrap, text, id, date, enumeration, get, list, fail } = require("./helpers");
-const { changeWork, setWorkStatus, syncReportStatus } = require("../services/workOrder");
-const { workSnapshot, recordHistory } = require("../services/reportHistory");
-const { workRelations, canWork, setDependencies } = require("../services/workRelations");
-const { receivePart } = require("../services/inventory");
+const { admin, login, Op, wrap, text, id, date, enumeration, get, list, fail } = require("./helpers");
+const { changeWork, setWorkStatus, syncReportStatus } = require("./workOrderActions");
+const { workSnapshot, recordHistory } = require("./reportHistory");
+const { workRelations, canWork, setDependencies } = require("./workRelations");
+const { receivePart } = require("./inventory");
 const states = ["OPEN", "ASSIGNED", "IN_PROGRESS", "SUBMITTED", "COMPLETED", "CANCELLED"];
 
 function createRouter(db) {
-    const r = Router();
-    r.use(login);
+    const router = Router();
+    router.use(login);
     async function assignedTo(userId) {
         const assignments = await db.WorkAssignment.findAll({ where: { userId }, attributes: ["workOrderId"] });
         return { id: assignments.map((item) => item.workOrderId) };
@@ -26,7 +25,7 @@ function createRouter(db) {
         dueAt: { [Op.lt]: new Date() },
         status: { [Op.notIn]: ["COMPLETED", "CANCELLED"] },
     });
-    r.get(
+    router.get(
         "/",
         wrap(async (req, res) => {
             const where = await scope(req);
@@ -44,11 +43,11 @@ function createRouter(db) {
             await list(db.WorkOrder, req, res, where, listInclude);
         }),
     );
-    r.get(
+    router.get(
         "/overdue",
         wrap(async (req, res) => list(db.WorkOrder, req, res, { ...overdue(), ...await scope(req) }, listInclude)),
     );
-    r.get(
+    router.get(
         "/summary",
         wrap(async (req, res) => {
             const where = await scope(req);
@@ -67,7 +66,7 @@ function createRouter(db) {
             });
         }),
     );
-    r.post(
+    router.post(
         "/",
         admin,
         wrap(async (req, res) => {
@@ -100,46 +99,45 @@ function createRouter(db) {
             res.status(201).json(row);
         }),
     );
-    r.get(
-        "/:id",
-        wrap(async (req, res) => {
-            const work = await get(db.WorkOrder, req.params.id);
-            if (!await canWork(db, work, req.user)) fail(403, "배정된 작업만 조회할 수 있습니다.");
-            await work.reload({ include });
-            res.json(work);
-        }),
-    );
-    r.patch(
-        "/:id",
-        admin,
-        wrap(async (req, res) => {
-            const data = {};
-            if (req.body.dueAt !== undefined) data.dueAt = date(req.body.dueAt);
-            if (req.body.resolutionNote !== undefined)
-                data.resolutionNote = text(req.body.resolutionNote, "처리 결과", 10000);
-            const hasWorkChanges = Object.keys(data).length || req.body.prerequisiteIds !== undefined;
-            if (!hasWorkChanges) {
-                if (req.body.stockReceipt === undefined) fail(400, "수정할 필드가 없습니다.");
-                const work = await get(db.WorkOrder, req.params.id, { include });
-                await db.sequelize.transaction((transaction) => receivePart(db, req.body.stockReceipt, req.user, transaction));
-                return res.json(work);
-            }
-            res.json(
-                await changeWork(db, id(req.params.id), req.user, "WORK_UPDATED", async (row, report, transaction) => {
-                    if (["COMPLETED", "CANCELLED", "SUBMITTED"].includes(row.status))
-                        fail(409, "종료된 작업은 수정할 수 없습니다.");
-                    if (req.body.prerequisiteIds !== undefined) {
-                        if (!["OPEN", "ASSIGNED"].includes(row.status)) fail(409, "시작 전 작업만 선행 조건을 변경할 수 있습니다.");
-                        await setDependencies(db, row, req.body.prerequisiteIds, transaction);
-                    }
-                    if (req.body.stockReceipt !== undefined)
-                        await receivePart(db, req.body.stockReceipt, req.user, transaction);
-                    return row.update(data, { transaction });
-                }),
-            );
-        }),
-    );
-    r.patch(
+    router.route("/:id")
+        .get(
+            wrap(async (req, res) => {
+                const work = await get(db.WorkOrder, req.params.id);
+                if (!await canWork(db, work, req.user)) fail(403, "배정된 작업만 조회할 수 있습니다.");
+                await work.reload({ include });
+                res.json(work);
+            }),
+        )
+        .patch(
+            admin,
+            wrap(async (req, res) => {
+                const data = {};
+                if (req.body.dueAt !== undefined) data.dueAt = date(req.body.dueAt);
+                if (req.body.resolutionNote !== undefined)
+                    data.resolutionNote = text(req.body.resolutionNote, "처리 결과", 10000);
+                const hasWorkChanges = Object.keys(data).length || req.body.prerequisiteIds !== undefined;
+                if (!hasWorkChanges) {
+                    if (req.body.stockReceipt === undefined) fail(400, "수정할 필드가 없습니다.");
+                    const work = await get(db.WorkOrder, req.params.id, { include });
+                    await db.sequelize.transaction((transaction) => receivePart(db, req.body.stockReceipt, req.user, transaction));
+                    return res.json(work);
+                }
+                res.json(
+                    await changeWork(db, id(req.params.id), req.user, "WORK_UPDATED", async (row, report, transaction) => {
+                        if (["COMPLETED", "CANCELLED", "SUBMITTED"].includes(row.status))
+                            fail(409, "종료된 작업은 수정할 수 없습니다.");
+                        if (req.body.prerequisiteIds !== undefined) {
+                            if (!["OPEN", "ASSIGNED"].includes(row.status)) fail(409, "시작 전 작업만 선행 조건을 변경할 수 있습니다.");
+                            await setDependencies(db, row, req.body.prerequisiteIds, transaction);
+                        }
+                        if (req.body.stockReceipt !== undefined)
+                            await receivePart(db, req.body.stockReceipt, req.user, transaction);
+                        return row.update(data, { transaction });
+                    }),
+                );
+            }),
+        );
+    router.patch(
         "/:id/assignee",
         admin,
         wrap(async (req, res) => {
@@ -167,7 +165,7 @@ function createRouter(db) {
             );
         }),
     );
-    r.patch(
+    router.patch(
         "/:id/status",
         wrap(async (req, res) => {
             const status = enumeration(req.body.status, states, "상태");
@@ -179,7 +177,7 @@ function createRouter(db) {
             );
         }),
     );
-    return r;
+    return router;
 }
 
 module.exports = createRouter(require("../models"));

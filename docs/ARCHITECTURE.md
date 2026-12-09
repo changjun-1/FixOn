@@ -15,8 +15,8 @@ flowchart TB
     A --> W["workOrder.js · 정비 API 8개"]
     A --> U["user.js · 회원 6개 + CSRF 보조 1개"]
     R & F & C & W & U --> M["Sequelize 모델 · models/"]
-    W --> S["services/workOrder.js · 상태 전이·행 잠금"]
-    R & S --> H["services/reportHistory.js · 동일 트랜잭션 이력"]
+    W --> S["routes/workOrderActions.js · 상태 전이·행 잠금"]
+    R & S --> H["routes/reportHistory.js · 동일 트랜잭션 이력"]
     H --> M
     B --> O["routes/auth.js + passport/ · 인증 전략"]
     O --> M
@@ -37,8 +37,8 @@ Express와 Nunjucks, Sequelize 모델을 사용하는 수업 기본 구조다. �
 - models/index.js가 모델의 init을 호출한 뒤 associate를 호출하고, DB와 모델을 내보낸다.
 - passport/index.js가 회원 ID 직렬화·역직렬화와 local/kakao 전략을 등록한다.
 - routes/auth.js가 인증 요청을 받고 각 Router는 교수님처럼 Router 객체를 내보낸다. createRouter가 라우터의 DB 연결을 받는다.
-- services/workOrder.js는 부모 신고 → 작업 순서의 잠금, 변경과 이력의 원자적 저장, 상태 전이를 담당한다.
-- services/reportHistory.js는 기록할 업무 필드만 선택한다. 토큰·비밀번호는 저장하지 않는다.
+- routes/workOrderActions.js는 부모 신고 → 작업 순서의 잠금, 변경과 이력의 원자적 저장, 상태 전이를 담당한다.
+- routes/reportHistory.js는 기록할 업무 필드만 선택한다. 토큰·비밀번호는 저장하지 않는다.
 - public/js/manage-view.js는 공통 폼 도구, manage-forms.js는 기능별 입력 폼,
   manage-tables.js는 목록 표시, manage.js는 조회·이벤트·저장 흐름을 담당한다.
 - 담당자 배정은 실제 정비 수행자를 기록하는 기능이다. 일반 회원에게 관리자 작업 권한을 부여하지 않는다.

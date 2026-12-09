@@ -195,7 +195,7 @@ test("관리자만 정비 권한을 부여하고 배정 중인 권한을 유지�
 
 test("기존 대표 담당자와 검수 대기 작업을 새 구조로 옮긴다", async () => {
     const { DataTypes } = require("sequelize");
-    const { prepareWorkSchema, migrateWorkData } = require("../scripts/migrate-work-submissions");
+    const { prepareWorkSchema, migrateWorkData } = require("../config/migrate-work-submissions");
     const sequelize = c.db.sequelize;
     const query = sequelize.getQueryInterface();
     const row = await work();

@@ -1,4 +1,37 @@
 const { Sequelize } = require("sequelize");
+const User = require("./user");
+const Facility = require("./facility");
+const Category = require("./category");
+const Report = require("./report");
+const WorkOrder = require("./workOrder");
+const WorkAssignment = require("./workAssignment");
+const WorkDependency = require("./workDependency");
+const Part = require("./part");
+const WorkPartUsage = require("./workPartUsage");
+const StockMovement = require("./stockMovement");
+const WorkSubmission = require("./workSubmission");
+const WorkReview = require("./workReview");
+const LoginAttempt = require("./loginAttempt");
+const Session = require("./session");
+const ReportHistory = require("./reportHistory");
+
+const models = {
+    User,
+    Facility,
+    Category,
+    Report,
+    WorkOrder,
+    WorkAssignment,
+    WorkDependency,
+    Part,
+    WorkPartUsage,
+    StockMovement,
+    WorkSubmission,
+    WorkReview,
+    LoginAttempt,
+    Session,
+    ReportHistory,
+};
 
 function createDatabase(env = process.env.NODE_ENV || "development", isolated = true) {
     const config = require("../config/config")[env];
@@ -6,24 +39,7 @@ function createDatabase(env = process.env.NODE_ENV || "development", isolated = 
     if (!config.username) throw new Error(".env에 DB_USER를 설정하세요.");
     const sequelize = new Sequelize(config.database, config.username, config.password, config);
     const db = { sequelize };
-    for (const [name, file] of Object.entries({
-        User: "user",
-        Facility: "facility",
-        Category: "category",
-        Report: "report",
-        WorkOrder: "workOrder",
-        WorkAssignment: "workAssignment",
-        WorkDependency: "workDependency",
-        Part: "part",
-        WorkPartUsage: "workPartUsage",
-        StockMovement: "stockMovement",
-        WorkSubmission: "workSubmission",
-        WorkReview: "workReview",
-        LoginAttempt: "loginAttempt",
-        Session: "session",
-        ReportHistory: "reportHistory",
-    })) {
-        const BaseModel = require("./" + file);
+    for (const [name, BaseModel] of Object.entries(models)) {
         // Separate model classes keep independent test connections isolated.
         db[name] = isolated ? class extends BaseModel {} : BaseModel;
         db[name].init(sequelize);

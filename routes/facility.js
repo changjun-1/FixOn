@@ -1,10 +1,9 @@
 const { Router } = require("express");
-const { login, admin } = require("../middleware/auth");
-const { wrap, text, bool, get, list, keyword, fail } = require("./helpers");
+const { login, admin, wrap, text, bool, get, list, keyword, fail } = require("./helpers");
 
 function createRouter(db) {
-    const r = Router();
-    r.use(login);
+    const router = Router();
+    router.use(login);
     const fields = (body, partial = false) => {
         const data = {};
         for (const [k, max] of Object.entries({
@@ -20,28 +19,27 @@ function createRouter(db) {
         if (!Object.keys(data).length) fail(400, "수정할 필드가 없습니다.");
         return data;
     };
-    r.get(
-        "/",
-        wrap(async (req, res) => {
-            const where = {};
-            for (const k of ["name", "building", "room"])
-                if (req.query[k]) where[k] = keyword(req.query[k]);
-            if (req.query.keyword) where.name = keyword(req.query.keyword);
-            if (req.query.facilityType) where.facilityType = req.query.facilityType;
-            if (req.query.active !== undefined) {
-                if (!["true", "false"].includes(req.query.active))
-                    fail(400, "active는 true 또는 false입니다.");
-                where.active = req.query.active === "true";
-            }
-            await list(db.Facility, req, res, where);
-        }),
-    );
-    r.post(
-        "/",
-        admin,
-        wrap(async (req, res) => res.status(201).json(await db.Facility.create(fields(req.body)))),
-    );
-    r.get(
+    router.route("/")
+        .get(
+            wrap(async (req, res) => {
+                const where = {};
+                for (const k of ["name", "building", "room"])
+                    if (req.query[k]) where[k] = keyword(req.query[k]);
+                if (req.query.keyword) where.name = keyword(req.query.keyword);
+                if (req.query.facilityType) where.facilityType = req.query.facilityType;
+                if (req.query.active !== undefined) {
+                    if (!["true", "false"].includes(req.query.active))
+                        fail(400, "active는 true 또는 false입니다.");
+                    where.active = req.query.active === "true";
+                }
+                await list(db.Facility, req, res, where);
+            }),
+        )
+        .post(
+            admin,
+            wrap(async (req, res) => res.status(201).json(await db.Facility.create(fields(req.body)))),
+        );
+    router.get(
         "/:id/reports",
         wrap(async (req, res) => {
             const f = await get(db.Facility, req.params.id);
@@ -50,7 +48,7 @@ function createRouter(db) {
             await list(db.Report, req, res, where);
         }),
     );
-    r.get(
+    router.get(
         "/:id/maintenance-history",
         wrap(async (req, res) => {
             const f = await get(db.Facility, req.params.id);
@@ -63,30 +61,28 @@ function createRouter(db) {
             });
         }),
     );
-    r.get(
-        "/:id",
-        wrap(async (req, res) => res.json(await get(db.Facility, req.params.id))),
-    );
-    r.patch(
-        "/:id",
-        admin,
-        wrap(async (req, res) => {
-            const f = await get(db.Facility, req.params.id);
-            res.json(await f.update(fields(req.body, true)));
-        }),
-    );
-    r.delete(
-        "/:id",
-        admin,
-        wrap(async (req, res) => {
-            const f = await get(db.Facility, req.params.id);
-            if (await db.Report.count({ where: { facilityId: f.id } }))
-                fail(409, "신고에서 사용 중인 시설은 비활성화하세요.");
-            await f.destroy();
-            res.status(204).end();
-        }),
-    );
-    return r;
+    router.route("/:id")
+        .get(
+            wrap(async (req, res) => res.json(await get(db.Facility, req.params.id))),
+        )
+        .patch(
+            admin,
+            wrap(async (req, res) => {
+                const f = await get(db.Facility, req.params.id);
+                res.json(await f.update(fields(req.body, true)));
+            }),
+        )
+        .delete(
+            admin,
+            wrap(async (req, res) => {
+                const f = await get(db.Facility, req.params.id);
+                if (await db.Report.count({ where: { facilityId: f.id } }))
+                    fail(409, "신고에서 사용 중인 시설은 비활성화하세요.");
+                await f.destroy();
+                res.status(204).end();
+            }),
+        );
+    return router;
 }
 
 module.exports = createRouter(require("../models"));
