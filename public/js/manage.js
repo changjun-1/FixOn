@@ -52,6 +52,15 @@
         </details>`;
     }
 
+    function showOperationError(error) {
+        let message = error.message;
+        if (error.code === "FACILITY_HAS_OPEN_WORK")
+            message += ` (미해결 신고 ${error.details.openReports}건 · 미완료 작업 ${error.details.openWorkOrders}건)`;
+        if (["WORK_HAS_DEPENDENTS", "PREREQUISITE_CANCELLED"].includes(error.code))
+            message += ` (작업 ${error.details.workOrderIds.map((id) => "#" + id).join(", ")})`;
+        f.notice(message, true);
+    }
+
     function open(title, html, actionMode, record = null, endpoint = "") {
         editorTrigger = document.activeElement;
         mode = actionMode;
@@ -146,27 +155,38 @@
         }
     }
     async function related(url, title, work = false) {
-        const rows = await f.all(url);
+        let recurrence;
+        const rows = await f.all(url, (page) => { recurrence = page.recurrence; });
         document.getElementById("related-title").textContent = title;
-        document.getElementById("related-content").innerHTML = work
+        const summary = recurrence ? `<h3>최근 ${esc(recurrence.periodDays)}일 고장 현황</h3>` +
+            f.table(["고장 분류", "신고", "미해결", "최근 완료 작업", "수리 후 재신고"], recurrence.categories.map((category) => {
+                const latest = category.latestCompletedWork;
+                const repeat = category.latestRepeatReport;
+                const elapsed = repeat?.daysAfterRepair ? `${esc(repeat.daysAfterRepair)}일 뒤 재신고` : "24시간 이내 재신고";
+                return [esc(category.categoryName), esc(category.reportCount), esc(category.unresolvedCount),
+                    latest ? `<a href="/reports/${esc(latest.reportId)}">${esc(latest.resolutionNote || "작업 #" + latest.id)}</a><small>${f.date(latest.completedAt)}</small>` : "—",
+                    repeat ? `<a href="/reports/${esc(repeat.reportId)}">${elapsed}</a><small><a href="/reports/${esc(repeat.previousReportId)}">이전 정비 보기</a></small>` : "—"];
+            })) + "<h3>정비 작업 이력</h3>" : "";
+        document.getElementById("related-content").innerHTML = summary + (work
             ? f.table(
-                  ["작업 번호", "신고 번호", "상태", "기한", "처리 결과"],
+                  ["작업 번호", "신고", "상태", "기한", "처리 결과"],
                   rows.map((r) => [
                       esc(r.id),
-                      esc(r.reportId),
+                      `<a href="/reports/${esc(r.reportId)}">${esc(r.Report?.title || "#" + r.reportId)}</a>${r.Report?.Category ? `<small>${esc(r.Report.Category.name)}</small>` : ""}`,
                       f.badge(r.status),
                       f.date(r.dueAt),
                       esc(r.resolutionNote || "—"),
                   ]),
               )
             : f.table(
-                  ["신고 번호", "제목", "상태"],
+                  ["신고 번호", "제목", "시설 · 분류", "상태"],
                   rows.map((r) => [
                       esc(r.id),
                       `<a href="/reports/${r.id}">${esc(r.title)}</a>`,
+                      [r.Facility?.name, r.Category?.name].filter(Boolean).map(esc).join(" · ") || "—",
                       f.badge(r.status),
                   ]),
-              );
+              ));
         document.getElementById("related").hidden = false;
         document.getElementById("related").scrollIntoView({ behavior: "smooth" });
     }
@@ -319,7 +339,7 @@
                 document.getElementById("close-related").focus({ preventScroll: true });
             }
         } catch (error) {
-            f.notice(error.message, true);
+            showOperationError(error);
         } finally {
             b.disabled = false;
         }
@@ -377,7 +397,7 @@
             f.notice("저장했습니다.");
             await load();
         } catch (error) {
-            f.notice(error.message, true);
+            showOperationError(error);
         } finally {
             b.disabled = false;
         }

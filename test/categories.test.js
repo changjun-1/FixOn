@@ -35,9 +35,14 @@ test("활성 변경과 비활성 분류 신고 등록 거절", async () => {
     expect((await c.admin.patch(url, { active: true })).body.active).toBe(true);
 });
 test("분류별 신고·일반 사용자 수정 제한", async () => {
-    expect(
-        (await c.student.get(`/api/categories/${c.category.id}/reports`)).body.data,
-    ).toHaveLength(1);
+    const url = `/api/categories/${c.category.id}/reports`;
+    const result = await c.student.get(url);
+    expect(result.body.data).toHaveLength(1);
+    expect(result.body.data[0]).toMatchObject({
+        id: c.report.id, Facility: { id: c.facility.id }, Category: { id: c.category.id },
+    });
+    expect((await c.other.get(url)).body.data).toHaveLength(0);
+    expect((await c.student.get(url + "?status=RESOLVED")).body.data).toHaveLength(0);
     expect(
         (
             await c.student.patch("/api/categories/" + c.category.id, {

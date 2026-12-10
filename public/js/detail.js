@@ -79,6 +79,17 @@
             <div class="report-work-heading"><h3>정비 작업</h3>
             <span>완료 ${active.filter((item) => item.status === "COMPLETED").length} / ${active.length}건</span></div>
             ${work.length ? work.map(renderWork).join("") : '<p class="muted">아직 등록된 정비 작업이 없습니다.</p>'}`;
+        const facilityHistory = document.getElementById("facility-maintenance");
+        if (facilityHistory) {
+            const recent = report.recentFacilityMaintenance || [];
+            facilityHistory.innerHTML = recent.length
+                ? `<ul class="facility-maintenance-list">${recent.map((entry) =>
+                    `<li><a href="/reports/${encodeURIComponent(entry.reportId)}">${f.escape(entry.reportTitle)}</a>
+                    <small>완료 ${f.date(entry.completedAt)}</small>
+                    <p class="description">${f.escape(entry.resolutionNote || "처리 결과가 기록되지 않았습니다.")}</p></li>`,
+                ).join("")}</ul>`
+                : '<p class="muted">이 시설의 다른 신고에 완료된 작업이 없습니다.</p>';
+        }
         if (editor) {
             editor.hidden = !["REPORTED", "CONFIRMED", "IN_PROGRESS"].includes(report.status);
             const link = document.getElementById("report-work-link");
@@ -122,6 +133,8 @@
     } catch (error) {
         history.textContent = "처리 이력을 표시할 수 없습니다.";
         detail.textContent = error.message;
+        const facilityHistory = document.getElementById("facility-maintenance");
+        if (facilityHistory) facilityHistory.textContent = "최근 정비 내역을 표시할 수 없습니다.";
         f.notice(error.message, true);
     }
 })();

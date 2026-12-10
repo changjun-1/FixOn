@@ -17,7 +17,11 @@
 
     function table(kind, admin, rows) {
         if (kind === "reports")
-            return f.table(["번호", "신고 제목", "시설", "상태", "우선순위", "등록일", "관리"], rows.map((r) => {
+            return f.table(["번호", "신고 제목", "시설", "상태", "정비 진행", "우선순위", "등록일", "관리"], rows.map((r) => {
+                const progress = r.workProgress;
+                const workStatus = progress?.total
+                    ? `${esc(progress.completed)}/${esc(progress.total)} 완료${progress.overdue ? ` · ${esc(progress.overdue)}건 지연` : ""}`
+                    : "작업 없음";
                 const action = actions(
                     admin && ["REPORTED", "CONFIRMED", "IN_PROGRESS"].includes(r.status)
                         ? button("create-work", r.id, "작업 생성") : "",
@@ -27,7 +31,7 @@
                 );
                 return [
                     esc(r.id), `<a href="/reports/${esc(r.id)}">${esc(r.title)}</a>`,
-                    esc(r.Facility?.name), f.badge(r.status), f.badge(r.priority), f.date(r.createdAt), action,
+                    esc(r.Facility?.name), f.badge(r.status), workStatus, f.badge(r.priority), f.date(r.createdAt), action,
                 ];
             }));
         if (kind === "facilities")

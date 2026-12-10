@@ -120,7 +120,12 @@ function createApp(db = database) {
                   : err.message;
         if (status === 500 && process.env.NODE_ENV !== "test")
             console.error({ requestId: res.locals.requestId, method: req.method, status, error: err.name });
-        if (req.path.startsWith("/api/")) return res.status(status).json({ error: message });
+        if (req.path.startsWith("/api/")) {
+            const body = { error: message };
+            if (err.status && err.code) body.code = err.code;
+            if (err.status && err.details) body.details = err.details;
+            return res.status(status).json(body);
+        }
         res.status(status).render("error.html", { title: "오류", message });
     });
     return app;

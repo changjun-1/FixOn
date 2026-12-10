@@ -1,5 +1,7 @@
 const { Router } = require("express");
-const { login, admin, wrap, text, bool, get, list, fail } = require("./helpers");
+const {
+    login, admin, wrap, text, bool, get, list, fail, reportListWhere, reportRelations,
+} = require("./helpers");
 
 function createRouter(db) {
     const router = Router();
@@ -38,9 +40,8 @@ function createRouter(db) {
         "/:id/reports",
         wrap(async (req, res) => {
             const c = await get(db.Category, req.params.id);
-            const where = { categoryId: c.id };
-            if (req.user.role !== "ADMIN") where.userId = req.user.id;
-            await list(db.Report, req, res, where);
+            const where = { ...reportListWhere(req.user, req.query), categoryId: c.id };
+            await list(db.Report, req, res, where, reportRelations());
         }),
     );
     router.patch(

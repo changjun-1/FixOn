@@ -52,13 +52,16 @@ window.FixOn = {
         if (!response.ok) {
             if (response.status === 401 && !url.endsWith("/login"))
                 this.notice("세션이 만료되었습니다. 로그인 화면에서 다시 로그인하세요.", true);
-            throw new Error(data?.error || "요청을 처리할 수 없습니다.");
+            const error = new Error(data?.error || "요청을 처리할 수 없습니다.");
+            error.code = data?.code;
+            error.details = data?.details;
+            throw error;
         }
         if (data?.csrfToken)
             document.querySelector('meta[name="csrf-token"]').content = data.csrfToken;
         return data;
     },
-    async all(url) {
+    async all(url, onFirstPage) {
         let result = [],
             page = 0,
             pages;
@@ -66,6 +69,7 @@ window.FixOn = {
             const data = await this.api(
                 url + (url.includes("?") ? "&" : "?") + `size=100&page=${page}`,
             );
+            if (page === 0 && onFirstPage) onFirstPage(data);
             result.push(...data.data);
             pages = data.pagination.totalPages;
             page++;
@@ -85,16 +89,20 @@ window.FixOn = {
             `${item.user?.name || item.userId} (${item.role === "LEAD" ? "담당" : "지원"})`);
         const prerequisites = (work.dependencies || []).map((item) =>
             `#${item.prerequisiteId} · ${this.labels[item.prerequisite?.status] || "대기"}`);
+        const dependents = (work.dependents || []).map(({ workOrder }) =>
+            `#${workOrder.id} · ${this.labels[workOrder.status]}${workOrder.dueAt ? " · 기한 " + this.date(workOrder.dueAt) : ""}`);
         const parts = (work.partsUsed || []).map((item) => `${item.part?.name || item.partId} ${item.quantity}개`);
         const reviewText = (item) =>
             `${item.decision === "APPROVED" ? "승인" : "반려"} · ${item.reviewer?.name || item.reviewerId}${item.comment ? " · " + item.comment : ""}`;
-        const reviews = new Map((work.reviews || []).filter((item) => item.submissionId)
-            .map((item) => [item.submissionId, item]));
-        const submissions = (work.submissions || []).map((item, index) =>
-            `${index + 1}차 · ${item.submitter?.name || "제출자 미기록"} · ${this.date(item.createdAt)} · ${item.resolutionNote} · ${reviews.has(item.id) ? reviewText(reviews.get(item.id)) : "검수 대기"}`);
+        const submissions = (work.submissions || []).map((item, index) => {
+            const stock = (item.stockMovements || []).map((entry) => `${entry.part?.name || entry.partId} ${entry.quantity}개`);
+            const result = item.review ? reviewText(item.review) : "검수 대기";
+            return `${index + 1}차 · ${item.submitter?.name || "제출자 미기록"} · ${this.date(item.createdAt)} · ${item.resolutionNote} · ${result}${stock.length ? " · 사용 부품 " + stock.join(", ") : ""}`;
+        });
         const legacyReviews = (work.reviews || []).filter((item) => !item.submissionId).map(reviewText);
         const rows = [
             ["배정 인원", workers], ["선행 작업", prerequisites],
+            ...(work.dependents ? [["후속 작업", dependents]] : []),
             ["사용 부품", parts], ["제출·검수 이력", submissions],
             ...(legacyReviews.length ? [["이전 검수 기록", legacyReviews]] : []),
         ];

@@ -4,18 +4,29 @@ const payload = () => ({
     dueAt: "2030-12-01T09:00:00Z",
 });
 
-test("배정, 선행 작업, 부품 사용, 검수가 기존 API에서 연결된다", async () => {
-    const first = await work();
-    const second = await work();
+test("신고부터 두 차례 제출·출고·검수와 최종 해결까지 연결된다", async () => {
+    const submittedReport = await c.student.post("/api/reports", {
+        title: "조명 고장 재신고", description: "정비 시나리오",
+        facilityId: c.facility.id, categoryId: c.category.id,
+    });
+    expect(submittedReport.status).toBe(201);
+    const reportId = submittedReport.body.id;
+    const first = await work(reportId);
+    const second = await work(reportId);
     const firstUrl = "/api/work-orders/" + first.id;
     const secondUrl = "/api/work-orders/" + second.id;
     expect((await c.admin.patch(firstUrl + "/assignee", { assigneeId: "student", supportIds: ["other"] })).status).toBe(200);
     expect((await c.admin.patch(secondUrl + "/assignee", { assigneeId: "student" })).status).toBe(200);
     expect((await c.admin.patch(secondUrl, { prerequisiteIds: [first.id] })).status).toBe(200);
+    const adminDependencies = (await c.admin.get(firstUrl)).body.dependents;
+    expect(adminDependencies).toMatchObject([{ workOrder: { id: second.id, status: "ASSIGNED" } }]);
+    expect((await c.student.get(firstUrl)).body.dependents).toEqual(adminDependencies);
+    expect((await c.other.get(firstUrl)).body.dependents).toEqual([]);
     expect((await c.admin.patch(firstUrl, { prerequisiteIds: [second.id] })).status).toBe(409);
     expect((await c.student.patch(secondUrl + "/status", { status: "IN_PROGRESS" })).status).toBe(409);
     expect((await c.other.get("/api/work-orders")).body.data.map((item) => item.id)).toEqual([first.id]);
     expect((await c.other.get(secondUrl)).status).toBe(403);
+    expect((await c.other.patch(secondUrl + "/status", { status: "IN_PROGRESS" })).status).toBe(403);
     expect((await c.admin.patch(firstUrl, { stockReceipt: { requestId: "initial-lamp-receipt", code: "LAMP", name: "램프", quantity: 2 } })).status).toBe(200);
     const part = await c.db.Part.findOne({ where: { code: "LAMP" } });
     expect((await c.other.patch(firstUrl + "/status", { status: "IN_PROGRESS" })).status).toBe(200);
@@ -30,6 +41,7 @@ test("배정, 선행 작업, 부품 사용, 검수가 기존 API에서 연결된
     })).status).toBe(200);
     expect((await c.other.patch(firstUrl + "/status", { status: "COMPLETED" })).status).toBe(403);
     const firstSubmission = (await c.admin.get(firstUrl)).body.submissions[0];
+    expect(firstSubmission.review).toBeNull();
     expect((await c.admin.patch(firstUrl + "/status", {
         status: "IN_PROGRESS", submissionId: firstSubmission.id, comment: "작동 확인 필요",
     })).status).toBe(200);
@@ -38,14 +50,17 @@ test("배정, 선행 작업, 부품 사용, 검수가 기존 API에서 연결된
     })).status).toBe(200);
     const secondSubmission = (await c.admin.get(firstUrl)).body.submissions[1];
     expect((await c.admin.patch(firstUrl + "/status", { status: "COMPLETED" })).status).toBe(400);
-    expect((await c.admin.patch(firstUrl + "/status", {
+    const staleReview = await c.admin.patch(firstUrl + "/status", {
         status: "COMPLETED", submissionId: firstSubmission.id,
-    })).status).toBe(409);
+    });
+    expect(staleReview.status).toBe(409);
+    expect(staleReview.body.code).toBe("STALE_SUBMISSION");
     expect((await c.admin.patch(firstUrl + "/status", {
         status: "COMPLETED", submissionId: secondSubmission.id,
     })).status).toBe(200);
     expect((await c.student.patch(secondUrl + "/status", { status: "IN_PROGRESS" })).status).toBe(200);
-    const detail = await c.student.get("/api/reports/" + c.report.id);
+    const detail = await c.student.get("/api/reports/" + reportId);
+    expect(detail.body.status).toBe("IN_PROGRESS");
     expect(detail.status).toBe(200);
     expect(detail.body.WorkOrders[0].partsUsed[0].part.name).toBe("램프");
     expect(detail.body.WorkOrders[0].reviews.map((item) => item.decision).sort()).toEqual(["APPROVED", "REJECTED"]);
@@ -53,13 +68,33 @@ test("배정, 선행 작업, 부품 사용, 검수가 기존 API에서 연결된
     expect(submissions.map((item) => item.submitterId)).toEqual(["other", "student"]);
     expect(reviews.find((item) => item.decision === "REJECTED").submissionId).toBe(submissions[0].id);
     expect(reviews.find((item) => item.decision === "APPROVED").submissionId).toBe(submissions[1].id);
+    expect(submissions.map((item) => item.review.decision)).toEqual(["REJECTED", "APPROVED"]);
+    const workDetail = await c.admin.get(firstUrl);
+    expect(workDetail.body.submissions[1].review).toMatchObject({
+        submissionId: secondSubmission.id, decision: "APPROVED", reviewer: { id: "admin" },
+    });
+    expect(workDetail.body.reviews).toEqual(submissions.map((item) => item.review));
     expect(detail.body.WorkOrders[0].partsUsed[0].quantity).toBe(2);
     expect((await part.reload()).stock).toBe(0);
     expect(await c.db.StockMovement.count({ where: { type: "OUT" } })).toBe(2);
+    for (const [index, item] of submissions.entries()) {
+        expect(item.stockMovements).toHaveLength(1);
+        expect(item.stockMovements[0]).toMatchObject({ partId: part.id, quantity: 1, part: { name: "램프" } });
+        const ledger = await c.db.StockMovement.findByPk(item.stockMovements[0].id);
+        expect(ledger.submissionId).toBe([firstSubmission.id, secondSubmission.id][index]);
+    }
+    expect((await c.student.patch(secondUrl + "/status", {
+        status: "SUBMITTED", resolutionNote: "정상 작동 확인",
+    })).status).toBe(200);
+    const finalSubmission = (await c.admin.get(secondUrl)).body.submissions[0];
+    expect((await c.admin.patch(secondUrl + "/status", {
+        status: "COMPLETED", submissionId: finalSubmission.id,
+    })).status).toBe(200);
+    expect((await c.student.get("/api/reports/" + reportId)).body.status).toBe("RESOLVED");
 });
 
-async function work() {
-    const r = await c.admin.post("/api/work-orders", payload());
+async function work(reportId = c.report.id) {
+    const r = await c.admin.post("/api/work-orders", { ...payload(), reportId });
     expect(r.status).toBe(201);
     return r.body;
 }
@@ -131,6 +166,32 @@ test("기한 초과 조회·통계는 완료·취소 작업 제외", async () =>
     });
     expect((await c.admin.get("/api/work-orders/overdue")).body.data).toHaveLength(0);
     expect((await c.admin.get("/api/work-orders/summary")).body.overdue).toBe(0);
+});
+
+test("신고별 진행 집계가 페이지, 권한, 정비 통계와 일치한다", async () => {
+    const { db, report } = c;
+    const other = await c.other.post("/api/reports", {
+        title: "작업 없는 신고", description: "신고 범위 확인", facilityId: c.facility.id, categoryId: c.category.id,
+    });
+    expect(other.status).toBe(201);
+    const dueAt = "2020-01-01T00:00:00Z";
+    const [late, , , archived] = await db.WorkOrder.bulkCreate(
+        ["ASSIGNED", "COMPLETED", "CANCELLED", "OPEN"].map((status) => ({ reportId: report.id, status, dueAt })),
+    );
+    await archived.destroy();
+    await db.WorkAssignment.bulkCreate([
+        { workOrderId: late.id, userId: "student", role: "LEAD" },
+        { workOrderId: late.id, userId: "other", role: "SUPPORT" },
+    ]);
+    const page = await c.student.get("/api/reports?size=1");
+    expect(page.status).toBe(200);
+    expect(page.body.pagination.total).toBe(1);
+    expect(page.body.data).toMatchObject([{ id: report.id, workProgress: { total: 2, completed: 1, overdue: 1 } }]);
+    const otherPage = await c.other.get("/api/reports");
+    expect(otherPage.body.data).toMatchObject([{ id: other.body.id, workProgress: { total: 0, completed: 0, overdue: 0 } }]);
+    expect((await c.admin.get("/api/reports?size=1")).body.pagination.total).toBe(2);
+    const summary = await c.student.get("/api/work-orders/summary");
+    expect(summary.body).toMatchObject({ total: 1, ASSIGNED: 1, overdue: page.body.data[0].workProgress.overdue });
 });
 test("작업이 있는 신고의 직접 상태 변경은 거절하고 관리자 삭제는 이력과 작업을 보존한다", async () => {
     const row = await work();
@@ -313,4 +374,97 @@ test("관리자만 작업을 삭제하고 선행 작업 의존성 및 출고 기
     expect(await c.db.StockMovement.count()).toBe(2);
     expect(await c.db.WorkSubmission.count({ where: { workOrderId: first.id } })).toBe(1);
     expect(await c.db.ReportHistory.count({ where: { workOrderId: first.id, action: "WORK_ARCHIVED" } })).toBe(1);
+});
+
+test("정비 검색·담당자 조인 후에도 페이지와 전체 배정 인원이 정확하다", async () => {
+    const { db } = c;
+    const facility = await db.Facility.create({
+        name: "별관 프로젝터", building: "별관", room: "101", facilityType: "AV_EQUIPMENT",
+    });
+    const category = await db.Category.create({ code: "POWER", name: "전원" });
+    const report = await db.Report.create({
+        title: c.report.title, description: "테스트", userId: "other", facilityId: facility.id, categoryId: category.id,
+    });
+    const differentTitle = await db.Report.create({
+        title: "별도 고장", description: "테스트", userId: "student", facilityId: c.facility.id, categoryId: c.category.id,
+    });
+    const dueAt = "2020-01-01T00:00:00Z";
+    const [first, second, onlyOther, unrelated] = await db.WorkOrder.bulkCreate(
+        [c.report.id, c.report.id, report.id, differentTitle.id]
+            .map((reportId) => ({ reportId, dueAt, status: "ASSIGNED" })),
+    );
+    await db.WorkAssignment.bulkCreate([
+        { workOrderId: first.id, userId: "other", role: "LEAD" },
+        { workOrderId: first.id, userId: "student", role: "SUPPORT" },
+        { workOrderId: second.id, userId: "student", role: "LEAD" },
+        { workOrderId: onlyOther.id, userId: "other", role: "LEAD" },
+        { workOrderId: unrelated.id, userId: "student", role: "LEAD" },
+    ]);
+    const base = "/api/work-orders";
+    const keyword = encodeURIComponent("프로젝터");
+    const url = base + "?keyword=" + keyword + "&size=1&sort=oldest";
+    const firstPage = await c.student.get(url + "&assigneeId=other");
+    const secondPage = await c.student.get(url + "&page=1");
+    expect(firstPage.status).toBe(200);
+    expect(secondPage.status).toBe(200);
+    expect(firstPage.body.pagination).toMatchObject({ total: 2, totalPages: 2 });
+    expect(firstPage.body.data.map((row) => row.id)).toEqual([first.id]);
+    expect(firstPage.body.data[0].assignments.map((row) => row.userId).sort()).toEqual(["other", "student"]);
+    expect(firstPage.body.data[0].Report.Facility.id).toBe(c.facility.id);
+    expect(firstPage.body.data[0].Report.Category.id).toBe(c.category.id);
+    expect(secondPage.body.data.map((row) => row.id)).toEqual([second.id]);
+
+    const filtered = await c.admin.get(base + "?keyword=" + keyword + "&assigneeId=other&facilityId=" + facility.id + "&categoryId=" + category.id);
+    expect(filtered.status).toBe(200);
+    expect(filtered.body.data.map((row) => row.id)).toEqual([onlyOther.id]);
+    const expired = await c.student.get(base + "/overdue?keyword=" + keyword);
+    expect(expired.status).toBe(200);
+    expect(expired.body.pagination.total).toBe(2);
+    const summary = await c.student.get(base + "/summary?assigneeId=other");
+    expect(summary.status).toBe(200);
+    expect(summary.body).toMatchObject({ total: 3, ASSIGNED: 3, overdue: 3 });
+    const adminSummary = await c.admin.get(base + "/summary?assigneeId=other");
+    expect(adminSummary.status).toBe(200);
+    expect(adminSummary.body).toMatchObject({ total: 2, ASSIGNED: 2, overdue: 2 });
+});
+
+test("미완료 후속 작업이 선행 작업 취소를 막고 취소된 작업은 새 선행 작업으로 지정할 수 없다", async () => {
+    const prerequisite = await work();
+    const dependent = await work();
+    const path = (row) => "/api/work-orders/" + row.id;
+    const cancel = (row) => c.admin.patch(path(row) + "/status", { status: "CANCELLED" });
+    expect((await c.admin.patch(path(dependent), { prerequisiteIds: [prerequisite.id] })).status).toBe(200);
+
+    const blocked = await cancel(prerequisite);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body).toMatchObject({
+        code: "WORK_HAS_DEPENDENTS", details: { workOrderIds: [dependent.id] },
+    });
+    expect((await c.db.WorkOrder.findByPk(prerequisite.id)).status).toBe("OPEN");
+
+    expect((await cancel(dependent)).status).toBe(200);
+    expect((await cancel(prerequisite)).status).toBe(200);
+    const newWork = await work();
+    const invalid = await c.admin.patch(path(newWork), { prerequisiteIds: [prerequisite.id] });
+    expect(invalid.status).toBe(409);
+    expect(invalid.body).toMatchObject({
+        code: "PREREQUISITE_CANCELLED", details: { workOrderIds: [prerequisite.id] },
+    });
+});
+
+test("기존 출고 테이블을 갱신해도 과거 재고와 추적할 수 없는 출고를 보존한다", async () => {
+    const { migrateWorkData } = require("../config/migrate-work-submissions");
+    const { db } = c;
+    const part = await db.Part.create({ code: "OLD", name: "기존 부품", stock: 4 });
+    const move = await db.StockMovement.create({ type: "OUT", partId: part.id, actorId: "admin", quantity: 2 });
+    const query = db.sequelize.getQueryInterface();
+    const foreignKeys = await query.getForeignKeyReferencesForTable("stock_movements");
+    const submissionKey = foreignKeys.find((key) => key.columnName === "submissionId");
+    expect(submissionKey).toBeDefined();
+    await query.removeConstraint("stock_movements", submissionKey.constraintName);
+    await query.removeColumn("stock_movements", "submissionId");
+    await migrateWorkData(db.sequelize);
+    await migrateWorkData(db.sequelize);
+    expect((await db.StockMovement.findByPk(move.id)).toJSON()).toMatchObject({ quantity: 2, submissionId: null });
+    expect((await part.reload()).stock).toBe(4);
 });

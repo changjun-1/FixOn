@@ -13,6 +13,7 @@ module.exports = class StockMovement extends Model {
     static associate(db) {
         this.belongsTo(db.Part, { as: "part", foreignKey: { name: "partId", allowNull: false }, onDelete: "RESTRICT" });
         this.belongsTo(db.WorkPartUsage, { as: "usage", foreignKey: { name: "usageId", allowNull: true }, onDelete: "RESTRICT" });
+        this.belongsTo(db.WorkSubmission, { as: "submission", foreignKey: { name: "submissionId", allowNull: true }, onDelete: "RESTRICT" });
         this.belongsTo(db.User, { as: "actor", foreignKey: { name: "actorId", allowNull: false }, onDelete: "RESTRICT" });
     }
 };

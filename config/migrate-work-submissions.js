@@ -32,6 +32,15 @@ async function prepareWorkSchema(sequelize) {
 
 async function migrateWorkData(sequelize) {
     const query = sequelize.getQueryInterface();
+    const stock = await query.describeTable("stock_movements");
+    if (!stock.submissionId) {
+        await query.addColumn("stock_movements", "submissionId", {
+            type: DataTypes.INTEGER,
+            allowNull: true,
+            references: { model: "work_submissions", key: "id" },
+            onDelete: "RESTRICT",
+        });
+    }
     const reviews = await query.describeTable("work_reviews");
     if (!reviews.submissionId) {
         await query.addColumn("work_reviews", "submissionId", {

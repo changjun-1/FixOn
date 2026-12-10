@@ -47,6 +47,26 @@ test("생성·배정·진행·완료 이력과 상태는 같은 순서로 저장
     expect(await context.db.ReportHistory.count()).toBe(count);
 });
 
+test("신고 이력은 담당 작업의 상세만 공개하고 배정되지 않은 이력도 페이지에 유지한다", async () => {
+    const input = { reportId: context.report.id, dueAt: "2030-12-01T09:00:00Z" };
+    const assigned = await context.admin.post("/api/work-orders", input);
+    expect(assigned.status).toBe(201);
+    expect((await context.admin.patch(`/api/work-orders/${assigned.body.id}/assignee`, {
+        assigneeId: "student", supportIds: ["other"],
+    })).status).toBe(200);
+    const unrelated = await context.admin.post("/api/work-orders", input);
+    expect(unrelated.status).toBe(201);
+
+    const history = await context.student.get(`/api/reports/${context.report.id}/history?size=2`);
+    expect(history.status).toBe(200);
+    expect(history.body.pagination.total).toBe(3);
+    const [masked, visible] = history.body.data;
+    expect(masked).toMatchObject({ workOrderId: unrelated.body.id, action: "WORK_CREATED" });
+    expect(masked).not.toHaveProperty("actorId");
+    expect(visible).toMatchObject({ workOrderId: assigned.body.id, actorId: "admin" });
+    expect(visible).not.toHaveProperty("workOrder");
+});
+
 test("이력 저장 실패 시 신고 상태 변경도 롤백한다", async () => {
     const original = context.db.ReportHistory.create;
     context.db.ReportHistory.create = async () => { throw new Error("이력 저장 실패 테스트"); };

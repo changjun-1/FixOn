@@ -135,6 +135,12 @@ td button { min-height: 34px; font-size: 12px; padding: 5px 9px; }
     margin-top: 18px;
 }
 .report-work-heading { justify-content: space-between; }
+.facility-maintenance { margin: 14px 0 16px; }
+.facility-maintenance h3 { margin: 0 0 6px; font-size: 14px; }
+.facility-maintenance-list { list-style: none; padding: 0; margin: 0; }
+.facility-maintenance-list li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.facility-maintenance-list a { font-weight: 650; overflow-wrap: anywhere; }
+.facility-maintenance-list p { margin: 3px 0 0; overflow-wrap: anywhere; }
 .report-work-form { align-items: end; margin-bottom: 12px; }
 .report-work-card { border: 1px solid var(--line); border-radius: 6px; padding: 12px; margin-bottom: 8px; }
 .report-work-card summary { cursor: pointer; }

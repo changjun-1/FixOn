@@ -11,7 +11,7 @@
 - Path의 :id는 1 이상 정수. 회원·담당자 ID는 문자열이다.
 - *는 필수, ?는 선택. 수정 요청은 최소 하나의 허용 필드를 전달한다. 서버는 허용 필드만 저장한다.
 - 400 입력 오류, 401 미로그인·로그인 실패, 403 권한·CSRF 오류, 404 대상 없음, 409 중복·참조·상태 충돌, 429 로그인 시도 제한, 500 내부 오류. 응답의 `X-Request-Id`로 요청을 식별한다.
-- 204는 응답 본문이 없고, 오류 본문은 {"error":"설명"}이다. 비밀번호·해시·세션 비밀값은 응답하지 않는다.
+- 204는 응답 본문이 없다. 오류 본문에는 `error` 메시지가 들어가고, 아래에 명시된 업무 충돌에는 `code` 및 해당하는 경우 `details`가 추가된다. 비밀번호·해시·세션 비밀값은 응답하지 않는다.
 
 ```json
 {"data":[{"id":1}],"pagination":{"page":0,"size":10,"total":1,"totalPages":1}}
@@ -182,6 +182,8 @@
 - Path: id (양의 정수)
 - Query: 없음
 - Body: name?, building?, room?, facilityType?, description?, active?
+- 미해결 신고나 미완료 정비가 있으면 `active: false` 요청에 409 `FACILITY_HAS_OPEN_WORK`를 반환한다. `details.openReports`와 `details.openWorkOrders`는 각각 남은 건수다.
+- 신고를 등록하거나 시설·분류를 변경할 때 선택한 대상이 비활성이면 409 `FACILITY_INACTIVE` 또는 `CATEGORY_INACTIVE`를 반환한다.
 - 성공: 200 수정 시설
 - 오류: 400(입력), 401, 403, 참조·대상 없음 시 404, 중복·상태·참조 충돌 시 409
 
@@ -315,7 +317,7 @@
 작업 목록. 관리자는 전체, 정비 담당자는 본인에게 배정된 작업만 조회한다.
 
 - Path: 없음
-- Query: keyword(신고 제목), status, assigneeId, page, size, sort
+- Query: keyword(신고 제목), reportId, facilityId, categoryId, status, assigneeId(관리자), page, size, sort
 - Body: 없음
 - 성공: 200 목록 + Report/Facility + assignee
 - 오류: 400(쿼리·ID), 401, 403, 대상 지정 시 404
@@ -367,7 +369,8 @@
 - Path: id (양의 정수)
 - Query: 없음
 - Body: `dueAt?`, `resolutionNote?`, `prerequisiteIds?`, `stockReceipt?: { requestId, code, name, quantity }`
-- 관리자가 `{ "archive": true }`만 전송하면 작업을 숨기고 204를 반환한다. 다른 작업이 선행 작업으로 참조하고 있으면 409를 반환한다. 삭제 후에도 기존 제출·출고 기록은 보존된다.
+- 관리자가 `{ "archive": true }`만 전송하면 작업을 숨기고 204를 반환한다. 다른 작업이 선행 작업으로 참조하고 있으면 409 `WORK_HAS_DEPENDENTS`를 반환하고 `details.workOrderIds`에 후속 작업 ID를 담는다. 비활성 시설의 신고를 다시 열게 되는 작업 삭제는 409 `FACILITY_INACTIVE`를 반환한다. 삭제 후에도 기존 제출·출고 기록은 보존된다.
+- `prerequisiteIds`에 취소된 작업을 지정하면 409 `PREREQUISITE_CANCELLED`를 반환하고 `details.workOrderIds`에 해당 작업 ID를 담는다.
 - 입고 요청 번호는 동일한 입고를 다시 보낼 때 재사용한다. 같은 관리자·부품 코드·수량으로 재전송하면 반영은 한 번이며, 같은 번호로 다른 요청을 보내면 409다.
 - 입고만 요청하면 작업 상태와 관계없이 처리되며, 해당 작업의 상태나 이력을 바꾸지 않는다.
 - 성공: 200 수정 작업
@@ -381,7 +384,8 @@
 - Query: 없음
 - Body: `status` 필수. `SUBMITTED`로 제출할 때 `resolutionNote`가 필요하며, `parts: [{ partId, quantity }]`는 이번에 추가로 사용한 수량을 나타낸다.
 - 검수할 때는 상세 화면에서 확인한 `submissionId`가 필요하다. `COMPLETED`는 승인, `IN_PROGRESS`는 반려다. 반려할 때는 `comment`가 필요하다.
-- 보고 있던 제출본과 현재 검수 대기 제출본이 다르면 409를 반환한다. 반려해도 실제 사용한 부품은 재고에 자동 복원되지 않는다.
+- 보고 있던 제출본과 현재 검수 대기 제출본이 다르면 409 `STALE_SUBMISSION`을 반환한다. 반려해도 실제 사용한 부품은 재고에 자동 복원되지 않는다.
+- 완료 또는 취소되지 않은 후속 작업이 있으면 선행 작업 취소 요청은 409 `WORK_HAS_DEPENDENTS`를 반환하고 `details.workOrderIds`에 해당 후속 작업 ID를 담는다. 비활성 시설의 작업 재개는 409 `FACILITY_INACTIVE`를 반환한다.
 - 성공: 200 수정 작업
 - 오류: 400(입력), 401, 403, 참조·대상 없음 시 404, 중복·상태·참조 충돌 시 409
 
@@ -452,9 +456,14 @@ Cookie: fixon.sid=(로그인 쿠키)
 ### 관계 포함 응답
 
 - 신고 목록: 신고 필드 + Facility(시설 객체) + Category(분류 객체)
-- 신고 상세: 위 필드 + `WorkOrders` 배열과 호환용 첫 작업 `WorkOrder`. 관리자와 해당 작업에 배정된 정비 담당자는 전체 작업 관계를, 나머지 신고 작성자는 작업 상태와 승인된 결과를 조회한다.
-- 정비 목록: 작업, 신고·시설, 담당자, 선행 작업. 정비 상세: 목록 필드에 사용 부품, 제출본, 검수 이력을 포함한다.
-- 시설 정비 이력: 작업 필드 + 해당 시설의 Report
+- 신고 상세: 위 필드 + `WorkOrders` 배열과 호환용 첫 작업 `WorkOrder`. 관리자 응답의 `recentFacilityMaintenance`에는 같은 시설의 다른 신고에서 완료된 작업을 최근순으로 최대 3건 포함한다. 관리자와 해당 작업에 배정된 정비 담당자는 전체 작업 관계를, 나머지 신고 작성자는 작업 상태와 승인된 결과를 조회한다.
+- 정비 목록: 작업, 신고·시설·고장 분류, 전체 배정 인원, 선행 작업. 검색 조건과 담당자 범위는 SQL 조인에 적용한다. 정비 상세: 목록 필드에 사용 부품, 제출본, 검수 이력을 포함한다. `submissions[].stockMovements`에서 각 제출 시 출고된 부품과 수량을 확인할 수 있다. 연결 정보가 없는 기존 출고는 작업별 누적 사용량에 남는다.
+- 시설 정비 이력: 작업 필드 + 원래 신고 제목·시설·고장 분류. 시설별·분류별 신고 목록은 시설·분류 객체와 신고 상태를 반환한다.
+- 시설 정비 이력의 `recurrence.periodDays`는 30이다. `recurrence.categories`에는 최근 30일 신고가 있는 분류별 신고 건수, 같은 기간 미해결 신고 건수, 같은 시설·분류에서 조회 권한이 있는 전체 기록 중 가장 최근에 완료된 작업이 포함된다. 이 요약은 작업 목록의 페이지와 무관하다.
+- `recurrence.categories[].latestRepeatReport`에는 최근 30일 동안 같은 시설·분류의 별도 신고가 정비 완료 후 접수된 가장 최근 사례와 직전 완료 작업이 포함된다. 반려된 신고는 재신고 집계에서 제외하며 경과일은 완료 시각부터 24시간 단위로 계산한다. 조회 권한이 있는 기록만 연결하고 해당 사례가 없으면 `null`을 반환한다.
+- `GET /api/reports`의 `workProgress`는 신고별 `total`, `completed`, `overdue`를 반환한다. 취소·삭제 처리된 작업은 제외하며, 작업이 없는 신고는 모두 0이다. 기한 초과 기준은 정비 집계 및 기한 초과 목록과 같다.
+- `GET /api/work-orders/:id`의 `dependents`에는 현재 작업을 선행 조건으로 참조하는 작업의 ID·상태·기한이 포함된다. 정비 담당자에게는 본인이 배정된 후속 작업만 반환한다.
+- 정비 상세의 `submissions[].review`는 해당 제출본의 검수 결과와 검수자를 담는다. 검수 대기 중에는 `null`이다. 기존 `reviews` 배열은 제출본 연결 정보가 없는 과거 검수까지 포함한다.
 
 API 주소의 숫자는 실제 생성된 ID로 바꿔 사용한다. 예시 응답은 형태 설명이며 실제 테스트 결과를 대신하지 않는다.
 

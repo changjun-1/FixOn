@@ -28,7 +28,10 @@ module.exports = class WorkOrder extends Model {
 
     static associate(db) {
         this.hasMany(db.WorkAssignment, { foreignKey: "workOrderId", as: "assignments" });
+        // Separate alias so filtering by one worker does not trim the displayed team.
+        this.hasMany(db.WorkAssignment, { foreignKey: "workOrderId", as: "assignmentFilter", constraints: false });
         this.hasMany(db.WorkDependency, { foreignKey: "workOrderId", as: "dependencies" });
+        this.hasMany(db.WorkDependency, { foreignKey: "prerequisiteId", as: "dependents", constraints: false });
         this.hasMany(db.WorkPartUsage, { foreignKey: "workOrderId", as: "partsUsed" });
         this.hasMany(db.WorkReview, { foreignKey: "workOrderId", as: "reviews" });
         this.belongsTo(db.Report, { foreignKey: "reportId" });

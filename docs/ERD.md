@@ -17,6 +17,7 @@ erDiagram
     USERS ||--o{ STOCK_MOVEMENTS : records
     WORK_ORDERS ||--o{ WORK_SUBMISSIONS : contains
     USERS o|--o{ WORK_SUBMISSIONS : submits
+    WORK_SUBMISSIONS o|--o{ STOCK_MOVEMENTS : records
     WORK_SUBMISSIONS o|--o| WORK_REVIEWS : reviewed_as
     WORK_ORDERS ||--o{ WORK_REVIEWS : receives
     USERS ||--o{ WORK_REVIEWS : reviews
@@ -31,11 +32,9 @@ erDiagram
 | PATCH /api/work-orders/:id/status | `SUBMITTED`에 `resolutionNote`와 선택적 `parts: [{ partId, quantity }]`, 검수는 `submissionId`와 `COMPLETED` 승인 또는 `IN_PROGRESS` 반려를 전송한다. 반려에는 `comment`가 필요하다 |
 | GET /api/reports/:id | 기존 신고 정보와 작업별 배정·선행 작업·부품 사용·제출본·검수 |
 
-선행 작업은 같은 신고 안에서 지정하고 순환을 거절한다. 선행 작업이 승인돼야 후속
-작업을 시작할 수 있다. 부품 사용, 재고 차감, 출고 및 제출 상태는 같은 트랜잭션에서
-저장한다. 재작업에서 동일 부품을 추가 사용하면 작업별 사용량을 누적하고 출고는 건별로 남긴다. 입고 기록의 요청 번호는 중복 입고를 방지한다. 반려는 실제 사용한 부품의 출고를 취소하지 않는다. 취소되지 않은 작업이
-하나 이상 있고 모두 완료되면 신고가 해결 완료된다. 기존 완료 작업은 당시의 완료
-상태를 인정하며, 기존 담당자도 자신의 작업에 접근할 수 있다.
+같은 신고 안의 작업만 선행 작업으로 지정하며 순환과 취소된 작업의 지정을 막는다. 선행 작업이 승인돼야 후속 작업을 시작할 수 있다. 진행이 남은 후속 작업이 선행 작업을 참조하면 선행 작업을 취소할 수 없다.
+
+제출본 생성, 부품 사용 누적, 재고 차감, 출고 기록 및 상태 변경은 같은 트랜잭션에서 처리한다. 새 출고의 `stock_movements.submissionId`는 해당 제출본을 참조한다. 입고와 이전 출고의 `submissionId`는 NULL을 허용한다. 입고 기록의 요청 번호는 중복 입고를 방지한다. 반려 후 다시 제출하면 추가 사용량은 그 제출본에 연결된다. 취소되지 않은 작업이 하나 이상 있고 모두 완료되면 신고가 해결 완료된다.
 
 로그인 시도 제한 테이블 `login_attempts`는 IP와 시간 구간으로 만든 해시, 시도 횟수와 만료 시간을 저장한다.
 
@@ -97,6 +96,8 @@ erDiagram
 회원·시설·분류는 여러 신고에 연결된다. 신고에는 여러 정비 작업을 연결할 수 있다. 담당자는 배정 전 NULL이고 한 회원이 여러 작업에 배정될 수 있다.
 
 참조 부모 삭제는 RESTRICT로 막는다. 시설·분류는 신고에서 참조되면 409를 반환하고 비활성화한다. 작업이 연결된 신고는 삭제할 수 없다. 회원 삭제 API는 제공하지 않는다. 수업의 댓글 CASCADE 삭제를 신고 이력에 적용하지 않았다.
+
+시설 비활성화는 시설에 연결된 미해결 신고와 미완료 정비가 모두 처리된 뒤에 가능하다. 신고 등록과 시설 비활성화에 같은 시설 행 잠금을 사용해 동시에 처리돼도 비활성 시설에 미해결 신고가 생기는 것을 방지한다.
 
 ## 상태 전이
 

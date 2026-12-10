@@ -1,4 +1,4 @@
-const { Op } = require("sequelize");
+const { Op, literal } = require("sequelize");
 const crypto = require("crypto");
 const login = (req, res, next) =>
     req.isAuthenticated() ? next() : res.status(401).json({ error: "로그인이 필요합니다." });
@@ -22,10 +22,12 @@ function csrf(req, res, next) {
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-function fail(code, message) {
-    const e = new Error(message);
-    e.status = code;
-    throw e;
+function fail(status, message, { code, details } = {}) {
+    const error = new Error(message);
+    error.status = status;
+    error.code = code;
+    error.details = details;
+    throw error;
 }
 
 function text(v, name, max = 100, optional = false) {
@@ -71,7 +73,7 @@ function page(q) {
     return { p, size, offset: p * size };
 }
 
-async function list(Model, req, res, where = {}, include = [], serialize = (row) => row) {
+async function list(Model, req, res, where = {}, include = [], serialize = (row) => row, { prepareRows, metadata } = {}) {
     const { p, size, offset } = page(req.query);
     const sorts = { newest: ["createdAt", "DESC"], oldest: ["createdAt", "ASC"] };
     const order = sorts[req.query.sort || "newest"];
@@ -84,7 +86,10 @@ async function list(Model, req, res, where = {}, include = [], serialize = (row)
         offset,
         order: [order, ["id", order[1]]],
     });
+    if (prepareRows) await prepareRows(rows);
+    const extra = metadata ? await metadata() : {};
     res.json({
+        ...extra,
         data: rows.map(serialize),
         pagination: {
             page: p,
@@ -99,7 +104,112 @@ function keyword(v) {
     return { [Op.like]: "%" + text(v, "keyword", 100) + "%" };
 }
 
+const reportPriorities = ["LOW", "NORMAL", "HIGH", "URGENT"];
+const reportStates = ["REPORTED", "CONFIRMED", "IN_PROGRESS", "RESOLVED", "REJECTED"];
+
+function reportScope(user) {
+    return user.role === "ADMIN" ? {} : { userId: user.id };
+}
+
+function reportListWhere(user, query) {
+    const where = reportScope(user);
+    if (query.keyword) {
+        const pattern = keyword(query.keyword);
+        where[Op.or] = [{ title: pattern }, { description: pattern }];
+    }
+    for (const key of ["facilityId", "categoryId"]) {
+        if (query[key]) where[key] = id(query[key]);
+    }
+    if (query.status) where.status = enumeration(query.status, reportStates, "상태");
+    if (query.priority) where.priority = enumeration(query.priority, reportPriorities, "우선순위");
+    return where;
+}
+
+function reportRelations() {
+    return [{ association: "Facility" }, { association: "Category" }];
+}
+
+const overdueCondition = "`WorkOrder`.`status` NOT IN ('COMPLETED', 'CANCELLED') AND `WorkOrder`.`dueAt` < UTC_TIMESTAMP(3)";
+const overdueFilter = literal(overdueCondition);
+const overdueCount = [literal(`SUM(CASE WHEN ${overdueCondition} THEN 1 ELSE 0 END)`), "overdue"];
+
+// Only business fields enter the history; credentials and provider tokens never do.
+function reportSnapshot(report) {
+    return { status: report.status, priority: report.priority };
+}
+
+function workSnapshot(work, report) {
+    return {
+        status: work.status,
+        reportStatus: report.status,
+        assigneeId: work.assigneeId || null,
+        dueAt: work.dueAt,
+        resolutionNote: work.resolutionNote || null,
+    };
+}
+
+async function recordHistory(db, actor, reportId, action, before, after, transaction, workOrderId = null) {
+    return db.ReportHistory.create({
+        reportId, actorId: actor.id, actorName: actor.name,
+        action, before, after, workOrderId,
+    }, { transaction });
+}
+
+function workRelations({ summary = false, actor } = {}) {
+    const userFields = ["id", "name"];
+    const includes = [
+        { association: "assignments", separate: true, include: [{ association: "user", attributes: userFields }] },
+        { association: "dependencies", separate: true, include: [{ association: "prerequisite", attributes: ["id", "status"] }] },
+    ];
+    if (summary) return includes;
+    if (actor) includes.push({
+        association: "dependents", separate: true, order: [["workOrderId", "ASC"]],
+        include: [{
+            association: "workOrder", required: true, attributes: ["id", "status", "dueAt"],
+            include: actor.role === "ADMIN" ? [] : [{
+                association: "assignmentFilter", required: true, attributes: [], where: { userId: actor.id },
+            }],
+        }],
+    });
+    return [...includes,
+        { association: "partsUsed", separate: true, include: ["part"] },
+        {
+            association: "submissions", separate: true, order: [["id", "ASC"]],
+            include: [
+                { association: "submitter", attributes: userFields },
+                { association: "review", include: [{ association: "reviewer", attributes: userFields }] },
+                {
+                    association: "stockMovements", separate: true, order: [["id", "ASC"]],
+                    attributes: ["id", "partId", "quantity"],
+                    include: [{ association: "part", attributes: ["id", "code", "name"] }],
+                },
+            ],
+        },
+        { association: "reviews", separate: true, where: { submissionId: null },
+            include: [{ association: "reviewer", attributes: userFields }] },
+    ];
+}
+
+function workDetail(work) {
+    const data = work.toJSON();
+    data.reviews = [...data.reviews, ...data.submissions.map((submission) => submission.review).filter(Boolean)]
+        .sort((left, right) => left.id - right.id);
+    return data;
+}
+
 module.exports = {
+    reportPriorities,
+    reportStates,
+    reportScope,
+    reportListWhere,
+    reportRelations,
+    overdueFilter,
+    overdueCount,
+    reportSnapshot,
+    workSnapshot,
+    recordHistory,
+    workRelations,
+    workDetail,
     login,
     admin,
     csrf,

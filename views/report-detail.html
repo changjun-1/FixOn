@@ -10,6 +10,10 @@
 {% if user.role == 'ADMIN' %}
 <section class="panel" aria-labelledby="report-work-title">
     <h2 id="report-work-title">이 신고의 정비 관리</h2>
+    <div class="facility-maintenance" aria-labelledby="facility-maintenance-title">
+        <h3 id="facility-maintenance-title">같은 시설의 최근 정비</h3>
+        <div id="facility-maintenance" aria-live="polite">최근 완료 작업을 불러오는 중…</div>
+    </div>
     <p class="muted" id="report-work-next" hidden></p>
     <form id="report-work-form" class="report-work-form" hidden>
         <label>새 작업의 처리 기한 <input name="dueAt" type="datetime-local" required></label>

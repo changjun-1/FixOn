@@ -1,9 +1,11 @@
-const { workRelations } = require("./workRelations");
 const { Router } = require("express");
-const { login, admin, Op, wrap, text, id, enumeration, get, list, keyword, fail } = require("./helpers");
-const { reportSnapshot, recordHistory } = require("./reportHistory");
-const priorities = ["LOW", "NORMAL", "HIGH", "URGENT"];
-const states = ["REPORTED", "CONFIRMED", "IN_PROGRESS", "RESOLVED", "REJECTED"];
+const { col, fn, literal } = require("sequelize");
+const {
+    login, admin, Op, wrap, text, id, enumeration, get, list, fail,
+    reportSnapshot, recordHistory, reportScope, reportListWhere, reportRelations,
+    reportPriorities: priorities, reportStates: states,
+    workRelations, workDetail, overdueCount,
+} = require("./helpers");
 
 function createRouter(db) {
     const router = Router();
@@ -12,7 +14,7 @@ function createRouter(db) {
         if (req.user.role !== "ADMIN" && req.user.id !== report.userId)
             fail(403, "본인 신고만 접근할 수 있습니다.");
     };
-    const include = [{ model: db.Facility }, { model: db.Category }];
+    const include = reportRelations();
 
     function publicWork(work) {
         return {
@@ -29,7 +31,7 @@ function createRouter(db) {
             action: row.action, createdAt: row.createdAt, before: status(row.before), after: status(row.after),
         };
     }
-    async function inputs(body, partial = false) {
+    async function inputs(body, transaction, partial = false) {
         const data = {};
         for (const [k, max] of Object.entries({ title: 150, description: 10000 }))
             if (!partial || body[k] !== undefined) data[k] = text(body[k], k, max);
@@ -38,8 +40,10 @@ function createRouter(db) {
             ["categoryId", db.Category],
         ])
             if (!partial || body[key] !== undefined) {
-                const row = await get(Model, body[key]);
-                if (!row.active) fail(409, "비활성 시설·분류는 사용할 수 없습니다.");
+                const row = await get(Model, body[key], { transaction, lock: transaction.LOCK.UPDATE });
+                if (!row.active) fail(409, "비활성 시설·분류는 사용할 수 없습니다.", {
+                    code: key === "facilityId" ? "FACILITY_INACTIVE" : "CATEGORY_INACTIVE",
+                });
                 data[key] = row.id;
             }
         if (body.imageUrl !== undefined) {
@@ -62,25 +66,14 @@ function createRouter(db) {
     router.get(
         "/",
         wrap(async (req, res) => {
-            const where = {};
-            if (req.user.role !== "ADMIN") where.userId = req.user.id;
-            if (req.query.keyword)
-                where[Op.or] = [
-                    { title: keyword(req.query.keyword) },
-                    { description: keyword(req.query.keyword) },
-                ];
-            for (const k of ["facilityId", "categoryId"])
-                if (req.query[k]) where[k] = id(req.query[k]);
-            if (req.query.status) where.status = enumeration(req.query.status, states, "상태");
-            if (req.query.priority)
-                where.priority = enumeration(req.query.priority, priorities, "우선순위");
-            await list(db.Report, req, res, where, include);
+            await list(db.Report, req, res, reportListWhere(req.user, req.query), include,
+                undefined, { prepareRows: (rows) => attachWorkProgress(db, rows) });
         }),
     );
     router.get(
         "/stats",
         wrap(async (req, res) => {
-            const where = req.user.role === "ADMIN" ? {} : { userId: req.user.id };
+            const where = reportScope(req.user);
             const [groups, urgent] = await Promise.all([
                 db.Report.count({ where, group: ["status"] }),
                 db.Report.count({ where: { ...where, priority: "URGENT" } }),
@@ -97,14 +90,13 @@ function createRouter(db) {
     router.post(
         "/",
         wrap(async (req, res) => {
-            const data = await inputs(req.body);
-            data.priority =
-                req.body.priority === undefined
-                    ? "NORMAL"
-                    : enumeration(req.body.priority, priorities, "우선순위");
+            const priority = req.body.priority === undefined
+                ? "NORMAL"
+                : enumeration(req.body.priority, priorities, "우선순위");
             const report = await db.sequelize.transaction(async (transaction) => {
+                const data = await inputs(req.body, transaction);
                 const row = await db.Report.create({
-                    ...data,
+                    ...data, priority,
                     userId: req.user.id,
                     status: "REPORTED",
                 }, { transaction });
@@ -120,17 +112,19 @@ function createRouter(db) {
         wrap(async (req, res) => {
             const report = await get(db.Report, req.params.id, { paranoid: req.user.role !== "ADMIN" });
             own(req, report);
-            const assignedIds = new Set();
-            if (req.user.role === "TECHNICIAN") {
-                const assignments = await db.WorkAssignment.findAll({
-                    where: { userId: req.user.id }, attributes: ["workOrderId"],
-                    include: [{ association: "workOrder", where: { reportId: report.id }, attributes: [] }],
-                });
-                for (const assignment of assignments) assignedIds.add(assignment.workOrderId);
-            }
-            await list(db.ReportHistory, req, res, { reportId: report.id }, [], (row) =>
-                req.user.role === "ADMIN" || !row.workOrderId || assignedIds.has(row.workOrderId)
-                    ? row : publicHistory(row));
+            const relations = req.user.role === "TECHNICIAN" ? [{
+                association: "workOrder", attributes: ["id"], required: false, where: { reportId: report.id },
+                include: [{
+                    association: "assignmentFilter", attributes: ["id"], required: true, duplicating: false,
+                    where: { userId: req.user.id },
+                }],
+            }] : [];
+            await list(db.ReportHistory, req, res, { reportId: report.id }, relations, (row) => {
+                if (req.user.role !== "ADMIN" && row.workOrderId && !row.workOrder) return publicHistory(row);
+                const data = row.toJSON();
+                delete data.workOrder;
+                return data;
+            });
 
         }),
     );
@@ -142,22 +136,38 @@ function createRouter(db) {
                 const works = await db.WorkOrder.findAll({
                     where: { reportId: row.id },
                     order: [["id", "ASC"]],
-                    include: req.user.role === "USER" ? [] : workRelations(),
+                    include: req.user.role === "USER" ? [] : workRelations({ actor: req.user }),
                 });
                 const detail = row.toJSON();
                 detail.WorkOrders = works.map((work) => {
                     const assigned = req.user.role === "TECHNICIAN" &&
                         work.assignments.some((assignment) => assignment.userId === req.user.id);
-                    return req.user.role === "ADMIN" || assigned ? work.toJSON() : publicWork(work);
+                    return req.user.role === "ADMIN" || assigned ? workDetail(work) : publicWork(work);
                 });
+                if (req.user.role === "ADMIN") {
+                    const recent = await db.WorkOrder.findAll({
+                        attributes: ["id", "completedAt", "resolutionNote"],
+                        where: { status: "COMPLETED", completedAt: { [Op.ne]: null } },
+                        include: [{
+                            model: db.Report, attributes: ["id", "title"], required: true,
+                            where: { facilityId: row.facilityId, id: { [Op.ne]: row.id } },
+                        }],
+                        order: [["completedAt", "DESC"], ["id", "DESC"]],
+                        limit: 3,
+                    });
+                    detail.recentFacilityMaintenance = recent.map((work) => ({
+                        workOrderId: work.id, reportId: work.Report.id, reportTitle: work.Report.title,
+                        completedAt: work.completedAt, resolutionNote: work.resolutionNote,
+                    }));
+                }
                 res.json({ ...detail, WorkOrder: detail.WorkOrders[0] || null });
             }),
         )
         .patch(
             wrap(async (req, res) => {
-                const data = await inputs(req.body, true);
-                if (!Object.keys(data).length) fail(400, "수정할 필드가 없습니다.");
                 const result = await db.sequelize.transaction(async (transaction) => {
+                    const data = await inputs(req.body, transaction, true);
+                    if (!Object.keys(data).length) fail(400, "수정할 필드가 없습니다.");
                     const row = await get(db.Report, req.params.id, {
                         transaction,
                         lock: transaction.LOCK.UPDATE,
@@ -252,6 +262,21 @@ function createRouter(db) {
         }),
     );
     return router;
+}
+
+async function attachWorkProgress(db, reports) {
+    if (!reports.length) return;
+    const groups = await db.WorkOrder.findAll({
+        attributes: ["reportId", [fn("COUNT", col("WorkOrder.id")), "total"],
+            [literal("SUM(CASE WHEN `WorkOrder`.`status` = 'COMPLETED' THEN 1 ELSE 0 END)"), "completed"], overdueCount],
+        where: { reportId: reports.map((report) => report.id), status: { [Op.ne]: "CANCELLED" } },
+        group: ["reportId"], raw: true,
+    });
+    const byReport = new Map(groups.map((row) => [row.reportId, {
+        total: Number(row.total), completed: Number(row.completed), overdue: Number(row.overdue),
+    }]));
+    for (const report of reports)
+        report.setDataValue("workProgress", byReport.get(report.id) || { total: 0, completed: 0, overdue: 0 });
 }
 
 module.exports = createRouter(require("../models"));

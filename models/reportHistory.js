@@ -20,5 +20,6 @@ module.exports = class ReportHistory extends Model {
 
     static associate(db) {
         this.belongsTo(db.Report, { foreignKey: "reportId" });
+        this.belongsTo(db.WorkOrder, { as: "workOrder", foreignKey: "workOrderId", constraints: false });
     }
 };
