@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="FixOn 시설 고장 신고 및 정비 관리 프로젝트 소개">
+  <title>FixOn · 시설 고장 신고 및 정비 관리</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; color: #14213c; background: #f4f6fb; }
+    body { margin: 0; }
+    main { max-width: 58rem; margin: auto; padding: 3rem 1.25rem; }
+    header { padding: clamp(1.5rem, 6vw, 4rem); color: #fff; background: #2242a3; border-radius: 1rem; }
+    h1 { font-size: clamp(2.75rem, 8vw, 5rem); line-height: 1; margin: 0 0 .75rem; }
+    h2 { margin-top: 0; font-size: 1.35rem; }
+    p, li { line-height: 1.7; }
+    header p { max-width: 36rem; }
+    nav { display: flex; gap: .75rem; flex-wrap: wrap; margin-top: 1.5rem; }
+    nav a { color: #143174; background: white; border-radius: .55rem; padding: .65rem 1rem; text-decoration: none; font-weight: 650; }
+    a { color: #2242a3; }
+    a:focus-visible { outline: 3px solid #c36b00; outline-offset: 3px; }
+    section { margin-top: 1rem; padding: 1.5rem; background: white; border: 1px solid #e1e7f2; border-radius: 1rem; }
+    ol, ul { padding-left: 1.4rem; }
+    footer { padding: 1rem .25rem; color: #455575; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>FixOn</h1>
+      <p>시설 고장을 신고하고 담당자 배정부터 정비 결과 검수까지 관리하는 웹 프로젝트입니다.</p>
+      <nav aria-label="프로젝트 링크">
+        <a href="https://github.com/changjun-1/FixOn">GitHub 소스 코드</a>
+        <a href="https://github.com/changjun-1/FixOn#로컬-실행">실행 안내</a>
+      </nav>
+    </header>
+    <section>
+      <h2>정비 흐름</h2>
+      <ol>
+        <li>사용자가 고장을 신고하고 진행 상태를 확인합니다.</li>
+        <li>관리자가 정비 작업을 만들고 담당자를 배정합니다.</li>
+        <li>담당자가 처리 결과를 제출하면 관리자가 승인하거나 반려합니다.</li>
+      </ol>
+    </section>
+    <section>
+      <h2>프로젝트 구조</h2>
+      <p>Express와 Nunjucks로 화면을 제공하고 Sequelize로 MySQL에 연결합니다. 신고·시설·고장 분류·정비 작업 라우터에 업무 API 31개를 구현했습니다.</p>
+      <ul>
+        <li><a href="https://github.com/changjun-1/FixOn/blob/main/docs/API_SPEC.md">API 명세</a></li>
+        <li><a href="https://github.com/changjun-1/FixOn/blob/main/docs/ARCHITECTURE.md">프로젝트 아키텍처</a></li>
+      </ul>
+    </section>
+    <footer>이 페이지는 프로젝트 소개용입니다. 로그인과 신고 기능은 로컬에서 FixOn을 실행해 사용할 수 있습니다.</footer>
+  </main>
+</body>
+</html>
