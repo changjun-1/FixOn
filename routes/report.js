@@ -118,7 +118,7 @@ function createRouter(db) {
     router.get(
         "/:id/history",
         wrap(async (req, res) => {
-            const report = await get(db.Report, req.params.id);
+            const report = await get(db.Report, req.params.id, { paranoid: req.user.role !== "ADMIN" });
             own(req, report);
             const assignedIds = new Set();
             if (req.user.role === "TECHNICIAN") {
@@ -191,11 +191,17 @@ function createRouter(db) {
                         lock: transaction.LOCK.UPDATE,
                     });
                     own(req, row);
-                    if (req.user.role !== "ADMIN" && row.status !== "REPORTED")
-                        fail(409, "접수 상태에서만 삭제할 수 있습니다.");
-                    if (await db.WorkOrder.count({ where: { reportId: row.id }, transaction }))
-                        fail(409, "정비 작업이 연결된 신고는 삭제할 수 없습니다.");
-                    await row.destroy({ transaction });
+                    if (req.user.role === "ADMIN") {
+                        await db.WorkOrder.destroy({ where: { reportId: row.id }, transaction });
+                        await row.destroy({ transaction });
+                        await recordHistory(db, req.user, row.id, "REPORT_ARCHIVED", reportSnapshot(row),
+                            { ...reportSnapshot(row), archived: true }, transaction);
+                    } else {
+                        if (row.status !== "REPORTED") fail(409, "접수 상태에서만 삭제할 수 있습니다.");
+                        if (await db.WorkOrder.count({ where: { reportId: row.id }, paranoid: false, transaction }))
+                            fail(409, "정비 작업이 연결된 신고는 삭제할 수 없습니다.");
+                        await row.destroy({ force: true, transaction });
+                    }
                 });
                 res.status(204).end();
             }),

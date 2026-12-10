@@ -77,7 +77,7 @@ window.FixOn = {
     },
     table(headers, rows) {
         return rows.length
-            ? `<table><thead><tr>${headers.map((h) => `<th>${this.escape(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((v) => `<td>${v}</td>`).join("")}</tr>`).join("")}</tbody></table>`
+            ? `<table><thead><tr>${headers.map((h) => `<th scope="col">${this.escape(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr>${row.map((v, index) => `<td data-label="${this.escape(headers[index])}">${v}</td>`).join("")}</tr>`).join("")}</tbody></table>`
             : '<div class="empty">등록된 데이터가 없습니다.</div>';
     },
     workRelations(work) {
@@ -104,7 +104,10 @@ window.FixOn = {
 };
 document.addEventListener("DOMContentLoaded", () => {
     for (const a of document.querySelectorAll("nav a"))
-        if (a.pathname === location.pathname) a.classList.add("active");
+        if (a.pathname === location.pathname || (a.pathname !== "/" && location.pathname.startsWith(a.pathname + "/"))) {
+            a.classList.add("active");
+            if (a.pathname === location.pathname) a.setAttribute("aria-current", "page");
+        }
     document.getElementById("logout")?.addEventListener("click", async () => {
         try {
             await FixOn.api("/api/users/logout", { method: "POST", body: "{}" });

@@ -18,13 +18,21 @@
         {% if user and not authPage %}
         <aside>
             <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">F</span><span class="brand-name">FixOn<small>캠퍼스 시설 관리</small></span></a>
-            <div class="workspace-label">WORKSPACE</div>
             <nav aria-label="주요 메뉴">
-                <a href="/"><span class="nav-icon">{{ icon('dashboard') }}</span>대시보드</a>
-                <a href="/reports"><span class="nav-icon">{{ icon('reports') }}</span>고장 신고</a>
-                <a href="/facilities"><span class="nav-icon">{{ icon('facilities') }}</span>시설 관리</a>
-                <a href="/categories"><span class="nav-icon">{{ icon('categories') }}</span>고장 분류</a>{% if user.role != 'USER' %}<a href="/work-orders"><span class="nav-icon">{{ icon('work') }}</span>{% if user.role == 'ADMIN' %}정비 작업{% else %}내 정비 작업{% endif %}</a>{% endif %}{% if user.role == 'ADMIN' %}
-                <a href="/users"><span class="nav-icon">{{ icon('users') }}</span>회원 목록</a>{% endif %}
+                <div class="nav-group">
+                    <a href="/"><span class="nav-icon">{{ icon('dashboard') }}</span>대시보드</a>
+                    <a href="/reports"><span class="nav-icon">{{ icon('reports') }}</span>{% if user.role == 'ADMIN' %}신고 목록{% else %}내 신고{% endif %}</a>
+                    {% if user.role != 'USER' %}
+                    <a href="/work-orders"><span class="nav-icon">{{ icon('work') }}</span>{% if user.role == 'ADMIN' %}정비 작업{% else %}내 정비 작업{% endif %}</a>
+                    {% endif %}
+                </div>
+                <div class="nav-group">
+                    <a href="/facilities"><span class="nav-icon">{{ icon('facilities') }}</span>시설{% if user.role == 'ADMIN' %} 관리{% endif %}</a>
+                    <a href="/categories"><span class="nav-icon">{{ icon('categories') }}</span>고장 분류</a>
+                    {% if user.role == 'ADMIN' %}
+                    <a href="/users"><span class="nav-icon">{{ icon('users') }}</span>회원 관리</a>
+                    {% endif %}
+                </div>
             </nav>
             <div class="account"><div class="account-profile"><span class="avatar" aria-hidden="true">{{ user.name | first }}</span><div><b>{{ user.name }}</b><small>{% if user.role == 'ADMIN' %}워크스페이스 관리자{% elif user.role == 'TECHNICIAN' %}정비 담당자{% else %}일반 사용자{% endif %}</small></div></div>
                 <button id="logout" class="secondary">로그아웃 <span aria-hidden="true">↗</span></button>
@@ -33,11 +41,12 @@
         {% endif %}
         <main class="{% if user and not authPage %}workspace-main{% else %}auth-main{% endif %}">
             {% if user and not authPage %}
-            <header><span>워크스페이스 <span class="breadcrumb-separator">/</span> {{ title }}</span><span class="workspace-status"><i aria-hidden="true"></i> 함께 관리하는 캠퍼스</span></header>
-            <section class="heading">
-                <p class="eyebrow">CAMPUS WORKSPACE</p>
+            <header class="heading">
                 <h1>{{ title }}</h1>
-            </section>
+                {% if title == '대시보드' %}
+                <a class="button" href="/reports?new=1">고장 신고하기</a>
+                {% endif %}
+            </header>
             {% endif %}
             <div id="notice" role="status" aria-live="polite"></div>
             {% block content %}

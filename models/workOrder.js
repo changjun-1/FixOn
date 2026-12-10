@@ -22,7 +22,7 @@ module.exports = class WorkOrder extends Model {
                     get() { return this.getDataValue("assignments")?.find((item) => item.role === "LEAD")?.user ?? null; },
                 },
             },
-            { sequelize, modelName: "WorkOrder", tableName: "work_orders", indexes: [{ name: "work_orders_report_lookup", fields: ["reportId"] }] },
+            { sequelize, modelName: "WorkOrder", tableName: "work_orders", paranoid: true, indexes: [{ name: "work_orders_report_lookup", fields: ["reportId"] }] },
         );
     }
 

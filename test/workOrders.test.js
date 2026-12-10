@@ -132,9 +132,10 @@ test("기한 초과 조회·통계는 완료·취소 작업 제외", async () =>
     expect((await c.admin.get("/api/work-orders/overdue")).body.data).toHaveLength(0);
     expect((await c.admin.get("/api/work-orders/summary")).body.overdue).toBe(0);
 });
-test("작업이 있는 신고 삭제·직접 상태 변경 거절", async () => {
-    await work();
-    expect((await c.admin.delete("/api/reports/" + c.report.id)).status).toBe(409);
+test("작업이 있는 신고의 직접 상태 변경은 거절하고 관리자 삭제는 이력과 작업을 보존한다", async () => {
+    const row = await work();
+    const reportUrl = "/api/reports/" + c.report.id;
+    expect((await c.student.delete(reportUrl)).status).toBe(409);
     expect(
         (
             await c.admin.patch(`/api/reports/${c.report.id}/status`, {
@@ -142,6 +143,14 @@ test("작업이 있는 신고 삭제·직접 상태 변경 거절", async () => 
             })
         ).status,
     ).toBe(409);
+    expect((await c.admin.delete(reportUrl)).status).toBe(204);
+    expect((await c.admin.get(reportUrl)).status).toBe(404);
+    expect((await c.admin.get("/api/work-orders/" + row.id)).status).toBe(404);
+    expect((await c.db.Report.findByPk(c.report.id, { paranoid: false })).deletedAt).not.toBeNull();
+    expect((await c.db.WorkOrder.findByPk(row.id, { paranoid: false })).deletedAt).not.toBeNull();
+    const history = await c.admin.get(reportUrl + "/history");
+    expect(history.status).toBe(200);
+    expect(history.body.data.map((item) => item.action)).toContain("REPORT_ARCHIVED");
 });
 test("취소·재개는 신고 상태를 보존하고 담당자를 초기화한다", async () => {
     const row = await work(),
@@ -274,4 +283,34 @@ test("신고 작성자는 공개 진행 상황과 승인된 결과만 조회한�
     const completed = await c.other.get(reportUrl);
     expect(completed.body.WorkOrders[0]).toMatchObject({ status: "COMPLETED", resolutionNote: "승인되면 공개할 내용" });
     expect(completed.body.WorkOrders[0]).not.toHaveProperty("reviews");
+});
+
+test("관리자만 작업을 삭제하고 선행 작업 의존성 및 출고 기록을 보존한다", async () => {
+    const first = await work();
+    const second = await work();
+    const url = "/api/work-orders/" + first.id;
+    const secondUrl = "/api/work-orders/" + second.id;
+    expect((await c.student.patch(url, { archive: true })).status).toBe(403);
+    expect((await c.admin.patch(url, { archive: true, resolutionNote: "혼합 요청" })).status).toBe(400);
+    expect((await c.admin.patch(secondUrl, { prerequisiteIds: [first.id] })).status).toBe(200);
+    expect((await c.admin.patch(url, { archive: true })).status).toBe(409);
+    expect((await c.admin.patch(secondUrl, { prerequisiteIds: [] })).status).toBe(200);
+
+    const receipt = { requestId: "archive-demo", code: "LAMP", name: "램프", quantity: 2 };
+    expect((await c.admin.patch(url, { stockReceipt: receipt })).status).toBe(200);
+    const part = await c.db.Part.findOne({ where: { code: receipt.code } });
+    await c.admin.patch(url + "/assignee", { assigneeId: "student" });
+    await c.student.patch(url + "/status", { status: "IN_PROGRESS" });
+    expect((await c.student.patch(url + "/status", {
+        status: "SUBMITTED", resolutionNote: "램프 교체", parts: [{ partId: part.id, quantity: 1 }],
+    })).status).toBe(200);
+
+    expect((await c.admin.patch(url, { archive: true })).status).toBe(204);
+    expect((await c.admin.get(url)).status).toBe(404);
+    expect((await c.admin.get("/api/work-orders")).body.data.map((item) => item.id)).toEqual([second.id]);
+    expect((await c.db.Report.findByPk(c.report.id)).status).toBe("CONFIRMED");
+    expect((await part.reload()).stock).toBe(1);
+    expect(await c.db.StockMovement.count()).toBe(2);
+    expect(await c.db.WorkSubmission.count({ where: { workOrderId: first.id } })).toBe(1);
+    expect(await c.db.ReportHistory.count({ where: { workOrderId: first.id, action: "WORK_ARCHIVED" } })).toBe(1);
 });

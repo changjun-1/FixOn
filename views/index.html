@@ -5,22 +5,17 @@
 {% endblock %}
 
 {% block content %}
-<section class="hero">
-    <div><span class="pill">A BETTER CAMPUS, TOGETHER</span>
-        <h2>작은 불편을 해결하는<br>가장 간단한 방법.</h2>
-        <p>신고부터 해결까지, 캠퍼스의 변화를 한곳에서 확인하세요.</p>
-        <a class="button white" href="/reports?new=1">고장 신고하기 <span aria-hidden="true">↗</span></a>
+<section aria-labelledby="status-title">
+    <h2 id="status-title">{% if user.role == 'ADMIN' %}전체 신고 현황{% else %}내 신고 현황{% endif %}</h2>
+    <div id="stats" class="stats" aria-live="polite">
+        <p>현황을 불러오는 중입니다…</p>
     </div>
-    <div class="hero-art" aria-hidden="true"><div class="hero-orbit"><span>✓</span></div><small>ONE LESS PROBLEM.</small></div>
 </section>
-<div id="stats" class="stats">
-    <p>현황을 불러오는 중입니다…</p>
-</div>
 <section class="panel">
     <div class="panel-heading">
         <h2>최근 신고</h2>
         <a href="/reports">전체 보기 →</a>
     </div>
-    <div id="recent" class="table-scroll">불러오는 중…</div>
+    <div id="recent" aria-live="polite">불러오는 중…</div>
 </section>
 {% endblock %}

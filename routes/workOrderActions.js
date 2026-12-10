@@ -46,6 +46,7 @@ async function changeWork(db, value, actor, action, change) {
         const result = await change(work, report, transaction);
         const after = await snapshotWork();
         after.assigneeName = work.assignee?.name ?? null;
+        if (work.deletedAt) after.archived = true;
         await recordHistory(db, actor, report.id, action, before,
             after, transaction, work.id);
         return result;
@@ -110,4 +111,15 @@ async function syncReportStatus(db, report, transaction) {
     await report.update({ status }, { transaction });
 }
 
-module.exports = { changeWork, setWorkStatus, syncReportStatus };
+async function archiveWork(db, work, report, transaction) {
+    const dependent = await db.WorkDependency.findOne({
+        where: { prerequisiteId: work.id },
+        include: [{ association: "workOrder", required: true, attributes: [] }],
+        transaction,
+    });
+    if (dependent) fail(409, "다른 작업에서 선행 작업으로 사용 중입니다. 해당 연결을 해제한 뒤 삭제하세요.");
+    await work.destroy({ transaction });
+    await syncReportStatus(db, report, transaction);
+}
+
+module.exports = { changeWork, setWorkStatus, syncReportStatus, archiveWork };

@@ -8,6 +8,7 @@
         REPORT_CREATED: "신고 접수", REPORT_UPDATED: "신고 내용 수정",
         REPORT_STATUS_CHANGED: "신고 상태 변경", REPORT_PRIORITY_CHANGED: "우선순위 변경",
         WORK_CREATED: "정비 작업 생성", WORK_UPDATED: "정비 내용 수정",
+        WORK_ARCHIVED: "정비 작업 삭제", REPORT_ARCHIVED: "신고 삭제",
         WORK_ASSIGNED: "담당자 배정", WORK_STATUS_CHANGED: "정비 상태 변경",
     };
     async function loadHistory() {

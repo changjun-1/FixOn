@@ -18,7 +18,7 @@ module.exports = class Report extends Model {
                 },
                 imageUrl: D.STRING(1000),
             },
-            { sequelize, modelName: "Report", tableName: "reports" },
+            { sequelize, modelName: "Report", tableName: "reports", paranoid: true },
         );
     }
 

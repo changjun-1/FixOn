@@ -1,6 +1,6 @@
 const { Router } = require("express");
 const { admin, login, Op, wrap, text, id, date, enumeration, get, list, fail } = require("./helpers");
-const { changeWork, setWorkStatus, syncReportStatus } = require("./workOrderActions");
+const { changeWork, setWorkStatus, syncReportStatus, archiveWork } = require("./workOrderActions");
 const { workSnapshot, recordHistory } = require("./reportHistory");
 const { workRelations, canWork, setDependencies } = require("./workRelations");
 const { receivePart } = require("./inventory");
@@ -111,6 +111,13 @@ function createRouter(db) {
         .patch(
             admin,
             wrap(async (req, res) => {
+                if (req.body.archive !== undefined) {
+                    if (req.body.archive !== true || Object.keys(req.body).length !== 1)
+                        fail(400, "작업 삭제는 archive: true만 전송하세요.");
+                    await changeWork(db, id(req.params.id), req.user, "WORK_ARCHIVED",
+                        (work, report, transaction) => archiveWork(db, work, report, transaction));
+                    return res.status(204).end();
+                }
                 const data = {};
                 if (req.body.dueAt !== undefined) data.dueAt = date(req.body.dueAt);
                 if (req.body.resolutionNote !== undefined)

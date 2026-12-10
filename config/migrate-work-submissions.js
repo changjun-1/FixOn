@@ -3,6 +3,12 @@ const { DataTypes } = require("sequelize");
 async function prepareWorkSchema(sequelize) {
     const query = sequelize.getQueryInterface();
     const tables = await query.showAllTables();
+    for (const table of ["reports", "work_orders"]) {
+        if (!tables.includes(table)) continue;
+        const columns = await query.describeTable(table);
+        if (!columns.deletedAt)
+            await query.addColumn(table, "deletedAt", { type: DataTypes.DATE, allowNull: true });
+    }
     if (tables.includes("users")) {
         const { role } = await query.describeTable("users");
         if (!role.type.includes("TECHNICIAN"))
@@ -59,7 +65,7 @@ async function migrateWorkData(sequelize) {
             INSERT INTO work_submissions (workOrderId, resolutionNote, createdAt, updatedAt)
             SELECT w.id, w.resolutionNote, w.updatedAt, w.updatedAt
             FROM work_orders w
-            WHERE w.status = 'SUBMITTED' AND w.resolutionNote IS NOT NULL
+            WHERE w.deletedAt IS NULL AND w.status = 'SUBMITTED' AND w.resolutionNote IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM work_submissions s WHERE s.workOrderId = w.id)
         `, { transaction });
     });
