@@ -32,10 +32,11 @@ Express와 Nunjucks, Sequelize 모델을 사용하는 수업 기본 구조다. �
 
 ## 역할 분리
 
-- app.js가 앱 구성·DB 준비·서버 시작을 담당하고 앱 자체를 내보낸다. 앱 구성 함수인 createApp도 내보낸다.
+- app.js에서 Express 앱을 한 번 만들고 라우터를 직접 연결한다. 서버 실행과 DB 준비는 앱을 직접 시작할 때 수행한다.
 - models/index.js가 모델의 init을 호출한 뒤 associate를 호출하고, DB와 모델을 내보낸다.
 - passport/index.js가 회원 ID 직렬화·역직렬화와 local/kakao 전략을 등록한다.
-- routes/auth.js가 인증 요청을 받고 각 Router는 교수님처럼 Router 객체를 내보낸다. createRouter가 라우터의 DB 연결을 받는다.
+- routes/auth.js가 인증 요청을 받고 각 업무 파일은 Router 객체를 직접 내보낸다. 라우터는 models/index.js에 등록된 공통 모델을 사용한다.
+- 로그인·가입·로그아웃 화면은 HTML 폼과 서버 리다이렉트를 사용한다. 업무 목록과 관리 화면은 기존 JSON API로 데이터를 갱신한다.
 - routes/workOrder.js에 정비 API와 그 라우터에서만 사용하는 상태 전이, 행 잠금, 재고 처리를 둔다.
 - routes/facility.js에 시설 API와 같은 시설·분류의 고장 현황 및 재신고 조회를 둔다.
 - routes/helpers.js에 라우터들이 공유하는 권한, 조회, 페이지네이션, 이력 기록을 둔다. 이력에는 업무 필드만 저장한다.

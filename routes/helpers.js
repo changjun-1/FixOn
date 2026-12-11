@@ -9,14 +9,25 @@ const admin = (req, res, next) =>
             : res.status(403).json({ error: "관리자 권한이 필요합니다." }),
     );
 
+function htmlForm(req) {
+    const path = req.originalUrl.split("?", 1)[0];
+    return req.method === "POST" && req.body?.form === "html" &&
+        req.is("application/x-www-form-urlencoded") &&
+        ["/auth/login", "/auth/logout", "/api/users/register"].includes(path);
+}
+
 function csrf(req, res, next) {
     if (!req.session.csrf) req.session.csrf = crypto.randomBytes(32).toString("hex");
+    res.locals.csrf = req.session.csrf;
+    const form = htmlForm(req);
+    const token = form ? req.body._csrf : req.get("X-CSRF-Token");
     if (
         !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
-        req.get("X-CSRF-Token") !== req.session.csrf
-    )
+        token !== req.session.csrf
+    ) {
+        if (form) return next(Object.assign(new Error("보안 토큰을 확인하고 다시 시도하세요."), { status: 403 }));
         return res.status(403).json({ error: "보안 토큰을 확인하고 다시 시도하세요." });
-    res.locals.csrf = req.session.csrf;
+    }
     next();
 }
 
@@ -198,6 +209,7 @@ function workDetail(work) {
 }
 
 module.exports = {
+    htmlForm,
     reportPriorities,
     reportStates,
     reportScope,

@@ -242,6 +242,7 @@ summary:focus-visible { outline: 3px solid #80baff; outline-offset: 3px; }
     nav a { flex-shrink: 0; padding: 8px 10px; gap: 7px; font-size: 12px; }
     .nav-icon, .nav-icon svg { width: 15px; height: 15px; }
     .account { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 12px 0 0; }
+    .account form { margin-left: auto; }
     .avatar { width: 26px; height: 26px; }
     .account button { width: auto; margin: 0 0 0 auto; min-height: 30px; padding: 4px 10px; }
     .workspace-main { margin-left: 0; padding: 0 18px; }

@@ -1,4 +1,5 @@
 const { Router } = require("express");
+const db = require("../models");
 const { col, fn, UniqueConstraintError } = require("sequelize");
 const {
     admin, login, Op, wrap, text, id, date, enumeration, get, list, keyword, fail,
@@ -6,173 +7,170 @@ const {
 } = require("./helpers");
 const states = ["OPEN", "ASSIGNED", "IN_PROGRESS", "SUBMITTED", "COMPLETED", "CANCELLED"];
 
-function createRouter(db) {
-    const router = Router();
-    router.use(login);
-    function assignmentScope(req) {
-        if (req.user.role === "USER") fail(403, "정비 담당자와 관리자만 접근할 수 있습니다.");
-        const userId = req.user.role !== "ADMIN" ? req.user.id
-            : req.query.assigneeId ? text(req.query.assigneeId, "담당자", 100) : null;
-        if (!userId) return [];
-        // Each work has at most one assignment for this user, enforced by its unique index.
-        return [{ association: "assignmentFilter", where: { userId }, required: true, attributes: [], duplicating: false }];
+const router = Router();
+router.use(login);
+function assignmentScope(req) {
+    if (req.user.role === "USER") fail(403, "정비 담당자와 관리자만 접근할 수 있습니다.");
+    const userId = req.user.role !== "ADMIN" ? req.user.id
+        : req.query.assigneeId ? text(req.query.assigneeId, "담당자", 100) : null;
+    if (!userId) return [];
+    // Each work has at most one assignment for this user, enforced by its unique index.
+    return [{ association: "assignmentFilter", where: { userId }, required: true, attributes: [], duplicating: false }];
+}
+
+const reportInclude = { model: db.Report, include: reportRelations(), required: true };
+const include = [reportInclude, ...workRelations()];
+const listRelations = workRelations({ summary: true });
+
+function workList(req, res, { onlyOverdue = false } = {}) {
+    const where = onlyOverdue ? { [Op.and]: overdueFilter } : {};
+    const reportWhere = {};
+    if (req.query.reportId !== undefined) where.reportId = id(req.query.reportId);
+    if (req.query.status && !onlyOverdue) where.status = enumeration(req.query.status, states, "상태");
+    if (req.query.keyword) reportWhere.title = keyword(req.query.keyword);
+    for (const key of ["facilityId", "categoryId"]) {
+        if (req.query[key] !== undefined) reportWhere[key] = id(req.query[key]);
     }
-
-    const reportInclude = { model: db.Report, include: reportRelations(), required: true };
-    const include = [reportInclude, ...workRelations()];
-    const listRelations = workRelations({ summary: true });
-
-    function workList(req, res, { onlyOverdue = false } = {}) {
-        const where = onlyOverdue ? { [Op.and]: overdueFilter } : {};
-        const reportWhere = {};
-        if (req.query.reportId !== undefined) where.reportId = id(req.query.reportId);
-        if (req.query.status && !onlyOverdue) where.status = enumeration(req.query.status, states, "상태");
-        if (req.query.keyword) reportWhere.title = keyword(req.query.keyword);
-        for (const key of ["facilityId", "categoryId"]) {
-            if (req.query[key] !== undefined) reportWhere[key] = id(req.query[key]);
-        }
-        return list(db.WorkOrder, req, res, where, [
-            { ...reportInclude, where: reportWhere }, ...assignmentScope(req), ...listRelations,
+    return list(db.WorkOrder, req, res, where, [
+        { ...reportInclude, where: reportWhere }, ...assignmentScope(req), ...listRelations,
+    ]);
+}
+router.get(
+    "/",
+    wrap(async (req, res) => workList(req, res)),
+);
+router.get(
+    "/overdue",
+    wrap(async (req, res) => workList(req, res, { onlyOverdue: true })),
+);
+router.get(
+    "/summary",
+    wrap(async (req, res) => {
+        const scope = assignmentScope(req);
+        const [groups, parts] = await Promise.all([
+            db.WorkOrder.findAll({
+                attributes: ["status", [fn("COUNT", col("WorkOrder.id")), "count"], overdueCount],
+                include: scope, group: [col("WorkOrder.status")], raw: true,
+            }),
+            db.Part.findAll({ order: [["code", "ASC"]] }),
         ]);
-    }
-    router.get(
-        "/",
-        wrap(async (req, res) => workList(req, res)),
-    );
-    router.get(
-        "/overdue",
-        wrap(async (req, res) => workList(req, res, { onlyOverdue: true })),
-    );
-    router.get(
-        "/summary",
-        wrap(async (req, res) => {
-            const scope = assignmentScope(req);
-            const [groups, parts] = await Promise.all([
-                db.WorkOrder.findAll({
-                    attributes: ["status", [fn("COUNT", col("WorkOrder.id")), "count"], overdueCount],
-                    include: scope, group: [col("WorkOrder.status")], raw: true,
-                }),
-                db.Part.findAll({ order: [["code", "ASC"]] }),
-            ]);
-            const counts = Object.fromEntries(states.map((state) => [state, 0]));
-            for (const row of groups) counts[row.status] = Number(row.count);
-            res.json({
-                total: Object.values(counts).reduce((total, count) => total + count, 0),
-                parts,
-                ...counts,
-                overdue: groups.reduce((total, row) => total + Number(row.overdue), 0),
+        const counts = Object.fromEntries(states.map((state) => [state, 0]));
+        for (const row of groups) counts[row.status] = Number(row.count);
+        res.json({
+            total: Object.values(counts).reduce((total, count) => total + count, 0),
+            parts,
+            ...counts,
+            overdue: groups.reduce((total, row) => total + Number(row.overdue), 0),
+        });
+    }),
+);
+router.post(
+    "/",
+    admin,
+    wrap(async (req, res) => {
+        const reportId = id(req.body.reportId),
+            dueAt = date(req.body.dueAt);
+        const row = await db.sequelize.transaction(async (transaction) => {
+            const report = await get(db.Report, reportId, {
+                transaction,
+                lock: transaction.LOCK.UPDATE,
             });
+            if (!["REPORTED", "CONFIRMED", "IN_PROGRESS"].includes(report.status))
+                fail(409, "현재 신고 상태에서는 작업을 만들 수 없습니다.");
+            const work = await db.WorkOrder.create(
+                {
+                    reportId,
+                    dueAt,
+                    status: "OPEN",
+                    resolutionNote: req.body.resolutionNote
+                        ? text(req.body.resolutionNote, "처리 결과", 10000)
+                        : null,
+                },
+                { transaction },
+            );
+            const before = { reportStatus: report.status };
+            await syncReportStatus(db, report, transaction);
+            await recordHistory(db, req.user, report.id, "WORK_CREATED", before,
+                workSnapshot(work, report), transaction, work.id);
+            return work;
+        });
+        res.status(201).json(row);
+    }),
+);
+router.route("/:id")
+    .get(
+        wrap(async (req, res) => {
+            const work = await get(db.WorkOrder, req.params.id);
+            if (!await canWork(db, work, req.user)) fail(403, "배정된 작업만 조회할 수 있습니다.");
+            await work.reload({ include: [reportInclude, ...workRelations({ actor: req.user })] });
+            res.json(workDetail(work));
         }),
-    );
-    router.post(
-        "/",
+    )
+    .patch(
         admin,
         wrap(async (req, res) => {
-            const reportId = id(req.body.reportId),
-                dueAt = date(req.body.dueAt);
-            const row = await db.sequelize.transaction(async (transaction) => {
-                const report = await get(db.Report, reportId, {
-                    transaction,
-                    lock: transaction.LOCK.UPDATE,
-                });
-                if (!["REPORTED", "CONFIRMED", "IN_PROGRESS"].includes(report.status))
-                    fail(409, "현재 신고 상태에서는 작업을 만들 수 없습니다.");
-                const work = await db.WorkOrder.create(
-                    {
-                        reportId,
-                        dueAt,
-                        status: "OPEN",
-                        resolutionNote: req.body.resolutionNote
-                            ? text(req.body.resolutionNote, "처리 결과", 10000)
-                            : null,
-                    },
-                    { transaction },
-                );
-                const before = { reportStatus: report.status };
-                await syncReportStatus(db, report, transaction);
-                await recordHistory(db, req.user, report.id, "WORK_CREATED", before,
-                    workSnapshot(work, report), transaction, work.id);
-                return work;
-            });
-            res.status(201).json(row);
+            if (req.body.archive !== undefined) {
+                if (req.body.archive !== true || Object.keys(req.body).length !== 1)
+                    fail(400, "작업 삭제는 archive: true만 전송하세요.");
+                await changeWork(db, id(req.params.id), req.user, "WORK_ARCHIVED",
+                    (work, report, transaction, facility) => archiveWork(db, work, report, transaction, facility),
+                    { lockFacility: true });
+                return res.status(204).end();
+            }
+            const hasWorkChanges = ["dueAt", "resolutionNote", "prerequisiteIds"]
+                .some((field) => req.body[field] !== undefined);
+            if (!hasWorkChanges) {
+                if (req.body.stockReceipt === undefined) fail(400, "수정할 필드가 없습니다.");
+                const work = await get(db.WorkOrder, req.params.id, { include });
+                await db.sequelize.transaction((transaction) => receivePart(db, req.body.stockReceipt, req.user, transaction));
+                return res.json(workDetail(work));
+            }
+            res.json(
+                await changeWork(db, id(req.params.id), req.user, "WORK_UPDATED",
+                    (work, report, transaction) => editWork(db, work, req.body, req.user, transaction)),
+            );
         }),
     );
-    router.route("/:id")
-        .get(
-            wrap(async (req, res) => {
-                const work = await get(db.WorkOrder, req.params.id);
-                if (!await canWork(db, work, req.user)) fail(403, "배정된 작업만 조회할 수 있습니다.");
-                await work.reload({ include: [reportInclude, ...workRelations({ actor: req.user })] });
-                res.json(workDetail(work));
-            }),
-        )
-        .patch(
-            admin,
-            wrap(async (req, res) => {
-                if (req.body.archive !== undefined) {
-                    if (req.body.archive !== true || Object.keys(req.body).length !== 1)
-                        fail(400, "작업 삭제는 archive: true만 전송하세요.");
-                    await changeWork(db, id(req.params.id), req.user, "WORK_ARCHIVED",
-                        (work, report, transaction, facility) => archiveWork(db, work, report, transaction, facility),
-                        { lockFacility: true });
-                    return res.status(204).end();
-                }
-                const hasWorkChanges = ["dueAt", "resolutionNote", "prerequisiteIds"]
-                    .some((field) => req.body[field] !== undefined);
-                if (!hasWorkChanges) {
-                    if (req.body.stockReceipt === undefined) fail(400, "수정할 필드가 없습니다.");
-                    const work = await get(db.WorkOrder, req.params.id, { include });
-                    await db.sequelize.transaction((transaction) => receivePart(db, req.body.stockReceipt, req.user, transaction));
-                    return res.json(workDetail(work));
-                }
-                res.json(
-                    await changeWork(db, id(req.params.id), req.user, "WORK_UPDATED",
-                        (work, report, transaction) => editWork(db, work, req.body, req.user, transaction)),
-                );
+router.patch(
+    "/:id/assignee",
+    admin,
+    wrap(async (req, res) => {
+        const assigneeId = text(req.body.assigneeId, "담당자 ID", 100);
+        res.json(
+            await changeWork(db, id(req.params.id), req.user, "WORK_ASSIGNED", async (row, report, transaction) => {
+                if (!["OPEN", "ASSIGNED"].includes(row.status))
+                    fail(409, "대기·배정 상태에서만 담당자를 변경할 수 있습니다.");
+                const support = req.body.supportIds ?? [];
+                if (!Array.isArray(support) || support.length > 30) fail(400, "지원 인력 목록을 확인하세요.");
+                const userIds = [...new Set([assigneeId, ...support.map((value) => text(value, "지원 인력", 100))])];
+                const users = await db.User.findAll({
+                    where: { id: userIds }, order: [["id", "ASC"]],
+                    transaction, lock: transaction.LOCK.UPDATE,
+                });
+                if (users.length !== userIds.length) fail(404, "배정할 사용자를 찾을 수 없습니다.");
+                if (users.some((user) => user.role !== "TECHNICIAN"))
+                    fail(400, "정비 담당자 권한을 가진 회원만 배정할 수 있습니다.");
+                await db.WorkAssignment.destroy({ where: { workOrderId: row.id }, transaction });
+                await db.WorkAssignment.bulkCreate(userIds.map((userId) => ({
+                    workOrderId: row.id, userId, role: userId === assigneeId ? "LEAD" : "SUPPORT",
+                })), { transaction });
+                return row.update({ status: "ASSIGNED" }, { transaction });
             }),
         );
-    router.patch(
-        "/:id/assignee",
-        admin,
-        wrap(async (req, res) => {
-            const assigneeId = text(req.body.assigneeId, "담당자 ID", 100);
-            res.json(
-                await changeWork(db, id(req.params.id), req.user, "WORK_ASSIGNED", async (row, report, transaction) => {
-                    if (!["OPEN", "ASSIGNED"].includes(row.status))
-                        fail(409, "대기·배정 상태에서만 담당자를 변경할 수 있습니다.");
-                    const support = req.body.supportIds ?? [];
-                    if (!Array.isArray(support) || support.length > 30) fail(400, "지원 인력 목록을 확인하세요.");
-                    const userIds = [...new Set([assigneeId, ...support.map((value) => text(value, "지원 인력", 100))])];
-                    const users = await db.User.findAll({
-                        where: { id: userIds }, order: [["id", "ASC"]],
-                        transaction, lock: transaction.LOCK.UPDATE,
-                    });
-                    if (users.length !== userIds.length) fail(404, "배정할 사용자를 찾을 수 없습니다.");
-                    if (users.some((user) => user.role !== "TECHNICIAN"))
-                        fail(400, "정비 담당자 권한을 가진 회원만 배정할 수 있습니다.");
-                    await db.WorkAssignment.destroy({ where: { workOrderId: row.id }, transaction });
-                    await db.WorkAssignment.bulkCreate(userIds.map((userId) => ({
-                        workOrderId: row.id, userId, role: userId === assigneeId ? "LEAD" : "SUPPORT",
-                    })), { transaction });
-                    return row.update({ status: "ASSIGNED" }, { transaction });
-                }),
-            );
-        }),
-    );
-    router.patch(
-        "/:id/status",
-        wrap(async (req, res) => {
-            const status = enumeration(req.body.status, states, "상태");
-            res.json(
-                await changeWork(db, id(req.params.id), req.user, "WORK_STATUS_CHANGED", async (row, report, transaction, facility) => {
-                    if (!await canWork(db, row, req.user, transaction)) fail(403, "배정된 작업만 변경할 수 있습니다.");
-                    return setWorkStatus(db, row, report, status, req.body, req.user, transaction, facility);
-                }, { lockFacility: status === "OPEN" }),
-            );
-        }),
-    );
-    return router;
-}
+    }),
+);
+router.patch(
+    "/:id/status",
+    wrap(async (req, res) => {
+        const status = enumeration(req.body.status, states, "상태");
+        res.json(
+            await changeWork(db, id(req.params.id), req.user, "WORK_STATUS_CHANGED", async (row, report, transaction, facility) => {
+                if (!await canWork(db, row, req.user, transaction)) fail(403, "배정된 작업만 변경할 수 있습니다.");
+                return setWorkStatus(db, row, report, status, req.body, req.user, transaction, facility);
+            }, { lockFacility: status === "OPEN" }),
+        );
+    }),
+);
 
 const transitions = {
     OPEN: ["CANCELLED"],
@@ -430,5 +428,4 @@ async function useParts(db, submission, entries, actor, transaction) {
     }
 }
 
-module.exports = createRouter(require("../models"));
-module.exports.createRouter = createRouter;
+module.exports = router;

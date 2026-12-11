@@ -492,3 +492,5 @@ API 주소의 숫자는 실제 생성된 ID로 바꿔 사용한다. 예시 응�
 `POST /auth/login`, `POST /auth/logout`을 제공합니다. 요청·응답·CSRF 규칙은 기존
 `/api/users/login`, `/api/users/logout`과 같습니다. 기존 경로도 동일 처리기를 사용해 화면 호환을 유지합니다.
 로그아웃은 데이터를 변경하므로 GET 경로는 제공하지 않습니다.
+
+HTML 화면의 로그인·회원가입·로그아웃 폼은 `form=html`과 숨겨진 `_csrf` 값을 함께 제출합니다. 폼 성공 시 서버가 각각 대시보드, 가입 완료 안내가 있는 로그인 화면, 로그인 화면으로 이동시킵니다. JSON API 호출은 `X-CSRF-Token`과 기존 JSON 응답을 사용합니다.

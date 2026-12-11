@@ -9,7 +9,11 @@
 <section class="auth-card" aria-labelledby="auth-title">
     <div class="auth-intro"><h1 id="auth-title">다시 만나 반가워요</h1>
     <p class="muted">로그인하고 캠퍼스의 일상을 이어가세요.</p></div>
-    <form id="auth-form" data-action="login">
+    {% if registered %}<p role="status">가입했습니다. 로그인해 주세요.</p>{% endif %}
+    {% if formError %}<p role="alert">{{ formError }}</p>{% endif %}
+    <form id="auth-form" action="/auth/login" method="post">
+        <input type="hidden" name="form" value="html">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
         <label>아이디
             <input name="id" required autocomplete="username" maxlength="100" placeholder="아이디를 입력하세요">
         </label>

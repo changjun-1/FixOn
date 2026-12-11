@@ -35,7 +35,11 @@
                 </div>
             </nav>
             <div class="account"><div class="account-profile"><span class="avatar" aria-hidden="true">{{ user.name | first }}</span><div><b>{{ user.name }}</b><small>{% if user.role == 'ADMIN' %}워크스페이스 관리자{% elif user.role == 'TECHNICIAN' %}정비 담당자{% else %}일반 사용자{% endif %}</small></div></div>
-                <button id="logout" class="secondary">로그아웃 <span aria-hidden="true">↗</span></button>
+                <form action="/auth/logout" method="post">
+                    <input type="hidden" name="form" value="html">
+                    <input type="hidden" name="_csrf" value="{{ csrf }}">
+                    <button id="logout" class="secondary">로그아웃 <span aria-hidden="true">↗</span></button>
+                </form>
             </div>
         </aside>
         {% endif %}

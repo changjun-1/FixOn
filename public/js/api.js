@@ -116,12 +116,4 @@ document.addEventListener("DOMContentLoaded", () => {
             a.classList.add("active");
             if (a.pathname === location.pathname) a.setAttribute("aria-current", "page");
         }
-    document.getElementById("logout")?.addEventListener("click", async () => {
-        try {
-            await FixOn.api("/api/users/logout", { method: "POST", body: "{}" });
-            location.href = "/login";
-        } catch (e) {
-            FixOn.notice(e.message, true);
-        }
-    });
 });

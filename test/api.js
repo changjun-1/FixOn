@@ -1,5 +1,87 @@
+process.env.NODE_ENV = "test";
+require("dotenv").config({ quiet: true });
+process.env.SECRET = process.env.SECRET || "fixon-test-only-secret-at-least-32-characters";
+
 const { expect } = require("chai");
 const assert = require("node:assert/strict");
+const { createServer } = require("node:http");
+const { Op } = require("sequelize");
+const request = require("supertest");
+const bcrypt = require("bcrypt");
+const app = require("../app");
+const db = require("../models");
+
+function suite({ technicians = false } = {}) {
+    const ctx = { app, db };
+    before(async () => {
+        if (
+            process.env.NODE_ENV !== "test" ||
+            process.env.TEST_DB_NAME !== "fixon_test" ||
+            process.env.DB_NAME === "fixon_test"
+        )
+            throw new Error(
+                "안전 검사 실패: TEST_DB_NAME=fixon_test, DB_NAME은 별도 이름으로 설정하세요.",
+            );
+        await ctx.db.sequelize.authenticate();
+    });
+    beforeEach(async () => {
+        // The database name is checked before destructive test-only synchronization.
+        if (ctx.db.sequelize.getDatabaseName() !== "fixon_test")
+            throw new Error("테스트 DB가 아닙니다.");
+        await ctx.db.sequelize.sync({ force: true });
+        const password = await bcrypt.hash("Password123!", 4);
+        await ctx.db.User.bulkCreate([
+            { id: "admin", name: "관리자", role: "ADMIN", password },
+            { id: "student", name: "학생", role: technicians ? "TECHNICIAN" : "USER", password },
+            { id: "other", name: "다른 학생", role: technicians ? "TECHNICIAN" : "USER", password },
+        ]);
+        ctx.facility = await ctx.db.Facility.create({
+            name: "프로젝터",
+            building: "본관",
+            room: "301",
+            facilityType: "AV_EQUIPMENT",
+        });
+        ctx.category = await ctx.db.Category.create({
+            code: "AV",
+            name: "영상 장비",
+        });
+        ctx.report = await ctx.db.Report.create({
+            title: "프로젝터 고장",
+            description: "전원 불량",
+            userId: "student",
+            facilityId: ctx.facility.id,
+            categoryId: ctx.category.id,
+        });
+        ctx.admin = await client("admin");
+        ctx.student = await client("student");
+        ctx.other = await client("other");
+        ctx.anonymous = await client();
+        async function client(user) {
+            const agent = request.agent(ctx.app);
+            let token = (await agent.get("/api/users/csrf")).body.csrfToken;
+            if (user) {
+                const response = await agent
+                    .post("/api/users/login")
+                    .set("X-CSRF-Token", token)
+                    .send({ id: user, password: "Password123!" });
+                if (response.status !== 200) throw new Error("테스트 로그인 실패");
+                token = response.body.csrfToken;
+            }
+            return {
+                get: (url) => agent.get(url),
+                post: (url, data) => agent.post(url).set("X-CSRF-Token", token).send(data),
+                patch: (url, data) => agent.patch(url).set("X-CSRF-Token", token).send(data),
+                delete: (url) => agent.delete(url).set("X-CSRF-Token", token),
+            };
+        }
+    });
+    afterEach(async () => {
+        if (ctx.app) await new Promise((resolve) => ctx.app.locals.sessionStore.clear(resolve));
+    });
+    return ctx;
+}
+
+after(async () => db.sequelize.close());
 
 function expectShape(actual, expected) {
     if (Array.isArray(expected)) {
@@ -17,9 +99,35 @@ function expectShape(actual, expected) {
 }
 
 describe("API Test: [인증]", () => {
-    const { createApp } = require("../app");
-    const request = require("supertest");
-    const context = require("./setup")();
+    const context = suite();
+
+    it("브라우저 폼으로 회원 가입·로그인·로그아웃을 처리한다", async () => {
+        const agent = request.agent(app);
+        async function token(path) {
+            const page = await agent.get(path).expect(200);
+            return page.text.match(/name="_csrf" value="([^"\s]+)"/)[1];
+        }
+        const registerToken = await token("/register");
+        await agent.post("/api/users/register").type("form").send({
+            form: "html", _csrf: registerToken, id: "form-student",
+            name: "폼 가입 학생", password: "Password123!",
+        }).expect(302).expect("Location", "/login?registered=1");
+        await agent.post("/auth/login").type("form").send({
+            form: "html", _csrf: "invalid", id: "form-student", password: "Password123!",
+        }).expect(403).expect("Content-Type", /html/);
+        const loginToken = await token("/login");
+        await agent.post("/auth/login").type("form").send({
+            form: "html", _csrf: loginToken, id: "form-student", password: "wrong-password",
+        }).expect(401).expect("Content-Type", /html/);
+        await agent.post("/auth/login").type("form").send({
+            form: "html", _csrf: loginToken, id: "form-student", password: "Password123!",
+        }).expect(302).expect("Location", "/");
+        const logoutToken = await token("/");
+        await agent.post("/auth/logout").type("form").send({
+            form: "html", _csrf: logoutToken,
+        }).expect(302).expect("Location", "/login");
+        await agent.get("/api/users/me").expect(401);
+    });
 
     it("/auth 로그인은 Passport 세션을 생성하고 새 CSRF로 로그아웃한다", async () => {
         const agent = request.agent(context.app);
@@ -45,7 +153,7 @@ describe("API Test: [인증]", () => {
     });
 
     it("로그인 제한은 두 로그인 주소와 여러 서버에서 공유된다", async () => {
-        const agents = [request.agent(context.app), request.agent(createApp(context.db))];
+        const agents = [request.agent(context.app), request.agent(createServer(context.app))];
         const tokens = await Promise.all(agents.map(async (agent) => (await agent.get("/api/users/csrf")).body.csrfToken));
         await context.db.LoginAttempt.update({ attempts: 19 }, { where: {} });
         const login = (index, url) => agents[index].post(url).set("X-CSRF-Token", tokens[index])
@@ -59,7 +167,14 @@ describe("API Test: [인증]", () => {
 });
 
 describe("API Test: [고장 분류]", () => {
-    const c = require("./setup")();
+    const c = suite();
+
+    it("활성 고장 분류 목록은 로그인 사용자에게 반환한다", async () => {
+        await c.db.Category.create({ code: "OLD", name: "이전 분류", active: false });
+        const response = await c.student.get("/api/categories?active=true").expect(200);
+        expectShape(response.body.data, [{ id: c.category.id, code: c.category.code, active: true }]);
+        expect(response.body.pagination.total).to.equal(1);
+    });
     it("관리자 분류 등록·수정·조회", async () => {
         const r = await c.admin.post("/api/categories", {
             code: "NETWORK",
@@ -119,7 +234,12 @@ describe("API Test: [고장 분류]", () => {
 });
 
 describe("API Test: [시설]", () => {
-    const c = require("./setup")();
+    const c = suite();
+
+    it("로그인 사용자는 시설 상세를 조회할 수 있다", async () => {
+        const response = await c.student.get(`/api/facilities/${c.facility.id}`).expect(200);
+        expectShape(response.body, { id: c.facility.id, name: c.facility.name, room: c.facility.room });
+    });
     it("관리자 시설 등록·수정이 DB에 반영된다", async () => {
         const r = await c.admin.post("/api/facilities", {
             name: "냉방기",
@@ -341,7 +461,7 @@ describe("API Test: [시설]", () => {
 });
 
 describe("API Test: [신고 이력]", () => {
-    const context = require("./setup")({ technicians: true });
+    const context = suite({ technicians: true });
 
     it("신고 접수 이력은 작성자와 함께 저장되고 본인·관리자만 조회한다", async () => {
         const response = await context.student.post("/api/reports", {
@@ -453,7 +573,7 @@ describe("API Test: [신고 이력]", () => {
 });
 
 describe("API Test: [신고]", () => {
-    const c = require("./setup")();
+    const c = suite();
     it("로그인 사용자의 신고는 201이며 DB에 저장된다", async () => {
         const r = await c.student.post("/api/reports", {
             title: "조명 고장",
@@ -510,8 +630,7 @@ describe("API Test: [신고]", () => {
     });
     it("인증 없는 조회 401, CSRF 없는 변경 403", async () => {
         expect((await c.anonymous.get("/api/reports")).status).to.equal(401);
-        const request = require("supertest");
-        expect((await request(c.app).post("/api/reports").send({})).status).to.equal(403);
+            expect((await request(c.app).post("/api/reports").send({})).status).to.equal(403);
     });
     it("회원 가입으로 관리자 승격 불가, 비밀번호 해시 저장", async () => {
         const r = await c.anonymous.post("/api/users/register", {
@@ -528,49 +647,35 @@ describe("API Test: [신고]", () => {
 });
 
 describe("API Test: [카카오 로그인]", () => {
-    const request = require("supertest");
-    const { createApp } = require("../app");
 
+    const context = suite();
     const keys = ["APP_URL", "KAKAO_CLIENT_ID", "KAKAO_CLIENT_SECRET"];
-    let originalEnv, tokenCalls, app, db, accounts, accountCreations;
+    const connectKakao = require("../passport/kakao");
+    const passport = require("passport");
+    let originalEnv, originalStrategy, tokenCalls, strategy;
 
     beforeEach(() => {
         originalEnv = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+        originalStrategy = passport._strategy("kakao");
         tokenCalls = [];
-        accountCreations = 0;
         Object.assign(process.env, {
             APP_URL: "http://localhost:3000",
             KAKAO_CLIENT_ID: "kakao-test",
             KAKAO_CLIENT_SECRET: "kakao-secret",
         });
-        accounts = new Map();
-        db = {
-            User: {
-                findByPk: async (id) => accounts.get(id) || null,
-                findOrCreate: async ({ where, defaults }) => {
-                    accountCreations++;
-                    if (!accounts.has(where.id)) {
-                        const user = { id: where.id, ...defaults };
-                        user.toJSON = () => ({ id: user.id, name: user.name, role: user.role });
-                        accounts.set(user.id, user);
-                    }
-                    return [accounts.get(where.id), true];
-                },
-            },
+        connectKakao(passport, context.db);
+        strategy = passport._strategy("kakao");
+        strategy._oauth2.getOAuthAccessToken = (code, params, done) => {
+            tokenCalls.push({ code, params });
+            done(null, "private-token", null, {});
         };
-        app = createApp(db);
-        for (const provider of ["kakao"]) {
-            const strategy = app.locals.passport._strategy(provider);
-            strategy._oauth2.getOAuthAccessToken = (code, params, done) => {
-                tokenCalls.push({ provider, code, params });
-                done(null, "private-token", null, {});
-            };
-            strategy.userProfile = (accessToken, done) => done(null, { id: 123456, username: "카카오 학생" });
-        }
+        strategy.userProfile = (accessToken, done) => done(null, { id: 123456, username: "카카오 학생" });
     });
 
     afterEach(() => {
-        for (const key of keys) {
+        if (originalStrategy) passport.use(originalStrategy);
+        else passport.unuse("kakao");
+        if (originalEnv) for (const key of keys) {
             if (originalEnv[key] === undefined) delete process.env[key];
             else process.env[key] = originalEnv[key];
         }
@@ -617,8 +722,7 @@ describe("API Test: [카카오 로그인]", () => {
             expect(me.body.role).to.equal("USER");
             expect(me.body.password).to.be.undefined;
         }
-        expect(accounts.size).to.equal(1);
-        expect(accountCreations).to.equal(1);
+        expect(await context.db.User.count({ where: { id: { [Op.like]: "oauth:kakao:%" } } })).to.equal(1);
         const token = (await agent.get("/api/users/csrf")).body.csrfToken;
         expect((await agent.post("/api/users/logout").set("X-CSRF-Token", token)).status).to.equal(200);
         expect((await agent.get("/api/users/me")).status).to.equal(401);
@@ -629,9 +733,9 @@ describe("API Test: [카카오 로그인]", () => {
         let url = await begin(agent, "kakao");
         expect((await agent.get("/auth/kakao/callback").query({ state: url.searchParams.get("state"), error: "access_denied" })).headers.location).to.equal("/login?social=cancelled");
         url = await begin(agent, "kakao");
-        app.locals.passport._strategy("kakao")._oauth2.getOAuthAccessToken = (code, params, done) => done(new Error("모의 제공자 오류"));
+        strategy._oauth2.getOAuthAccessToken = (code, params, done) => done(new Error("모의 제공자 오류"));
         expect((await agent.get("/auth/kakao/callback").query({ state: url.searchParams.get("state"), code: "bad-code" })).headers.location).to.equal("/login?social=failed");
-        expect(accounts.size).to.equal(0);
+        expect(await context.db.User.count({ where: { id: { [Op.like]: "oauth:kakao:%" } } })).to.equal(0);
     });
 
     it("로그인 화면에는 카카오만 표시되고 구글 인증 경로는 닫혀 있다", async () => {
@@ -645,7 +749,7 @@ describe("API Test: [카카오 로그인]", () => {
 });
 
 describe("API Test: [화면]", () => {
-    const c = require("./setup")();
+    const c = suite();
     it("일반 사용자 주요 화면이 HTML로 렌더링된다", async () => {
         for (const url of ["/", "/reports", "/facilities", "/categories", "/reports/" + c.report.id]) {
             const r = await c.student.get(url);
@@ -698,7 +802,7 @@ describe("API Test: [화면]", () => {
 });
 
 describe("API Test: [정비 작업]", () => {
-    const c = require("./setup")({ technicians: true });
+    const c = suite({ technicians: true });
     const payload = () => ({
         reportId: c.report.id,
         dueAt: "2030-12-01T09:00:00Z",

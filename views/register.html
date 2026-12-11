@@ -8,7 +8,10 @@
 <div class="auth-brand"><a href="/login" aria-label="FixOn 로그인"><span class="auth-symbol" aria-hidden="true">F<span>↗</span></span><span class="auth-wordmark">FixOn</span></a><p>더 편안한 캠퍼스의 시작</p></div>
 <section class="auth-card" aria-labelledby="auth-title">
     <div class="auth-intro"><h1 id="auth-title">함께 시작해요</h1><p class="muted">캠퍼스의 작은 불편을 함께 해결해요.</p></div>
-    <form id="auth-form" data-action="register">
+    {% if formError %}<p role="alert">{{ formError }}</p>{% endif %}
+    <form id="auth-form" action="/api/users/register" method="post">
+        <input type="hidden" name="form" value="html">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
         <label>아이디 *
             <input name="id" required minlength="3" maxlength="100" pattern="[A-Za-z0-9_.@-]+" autocomplete="username"><small>영문·숫자·밑줄·점·@·하이픈, 3자 이상</small>
         </label>

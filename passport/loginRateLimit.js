@@ -1,4 +1,5 @@
 const { createHmac } = require("crypto");
+const { htmlForm } = require("../routes/helpers");
 
 const windowMs = 10 * 60 * 1000;
 const maxAttempts = 20;
@@ -22,7 +23,9 @@ function limitLocalLogin(db) {
             });
             if (allowed) return next();
             res.setHeader("Retry-After", Math.ceil((expires - now) / 1000));
-            res.status(429).json({ error: "로그인 시도가 너무 많습니다. 잠시 후 다시 시도하세요." });
+            const message = "로그인 시도가 너무 많습니다. 잠시 후 다시 시도하세요.";
+            if (htmlForm(req)) return next(Object.assign(new Error(message), { status: 429 }));
+            res.status(429).json({ error: message });
         } catch (error) {
             next(error);
         }

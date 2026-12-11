@@ -9,10 +9,10 @@
     "dev": "nodemon app.js",
     "db:prepare": "node config/prepare-database.js",
     "seed": "node config/seed.js",
-    "test": "mocha --require ./test/env.js --timeout 20000 test/api.js test/unit.js",
-    "test-unit": "mocha --require ./test/env.js --timeout 20000 test/unit.js",
-    "test-api": "mocha --require ./test/env.js --timeout 20000 test/api.js",
-    "check": "node test/check.js"
+    "test": "mocha --timeout 20000 test/api.js test/unit.js",
+    "test-unit": "mocha --timeout 20000 test/unit.js",
+    "test-api": "mocha --timeout 20000 test/api.js",
+    "check": "node config/check.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

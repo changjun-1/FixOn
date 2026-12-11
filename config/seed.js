@@ -1,5 +1,5 @@
 const bcrypt = require("bcrypt");
-const { createDatabase } = require("../models");
+const db = require("../models");
 const prepareDatabase = require("./prepare-database");
 
 async function seed() {
@@ -16,7 +16,6 @@ async function seed() {
                 );
         }
     }
-    const db = createDatabase();
     try {
         await prepareDatabase(db);
         for (const [id, name, role, password] of [
