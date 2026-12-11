@@ -1,4 +1,3 @@
-const path = require("path");
 const defaults = require("./config.json");
 require("dotenv").config({ quiet: true });
 const base = {
@@ -11,17 +10,6 @@ const base = {
     logging: false,
     timezone: "+00:00",
     pool: { max: 3, min: 0, idle: 10000, acquire: 15000 },
-    dialectOptions:
-        process.env.DB_SSL === "true"
-            ? {
-                  ssl: {
-                      rejectUnauthorized: true,
-                      ...(process.env.DB_SSL_CA
-                          ? { ca: process.env.DB_SSL_CA.replace(/\\n/g, "\n") }
-                          : {}),
-                  },
-              }
-            : {},
     define: { charset: "utf8mb4", collate: "utf8mb4_unicode_ci" },
 };
 

@@ -480,14 +480,14 @@ API 주소의 숫자는 실제 생성된 ID로 바꿔 사용한다. 예시 응�
 
 ## 소셜 로그인
 
-- `GET /auth/google`, `GET /auth/kakao`: 제공자 인증 화면으로 리다이렉트
-- `GET /auth/google/callback`, `GET /auth/kakao/callback`: state 검사·토큰 교환·회원 조회/생성·세션 재발급
+- `GET /auth/kakao`: 카카오 인증 화면으로 리다이렉트
+- `GET /auth/kakao/callback`: state 검사·토큰 교환·회원 조회/생성·세션 재발급
 - 키 미설정·취소·실패 시 로그인 화면에 안전한 안내를 표시합니다.
 - callback의 GET 요청은 세션에 저장한 일회용 state로 검증합니다.
 - 설정 방법과 계정 분리 정책은 SOCIAL_LOGIN.md를 참고합니다.
 
 
-## 교수님 구조의 인증 경로
+## 일반 로그인·로그아웃 경로
 
 `POST /auth/login`, `POST /auth/logout`을 제공합니다. 요청·응답·CSRF 규칙은 기존
 `/api/users/login`, `/api/users/logout`과 같습니다. 기존 경로도 동일 처리기를 사용해 화면 호환을 유지합니다.

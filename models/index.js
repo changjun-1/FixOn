@@ -12,7 +12,6 @@ const StockMovement = require("./stockMovement");
 const WorkSubmission = require("./workSubmission");
 const WorkReview = require("./workReview");
 const LoginAttempt = require("./loginAttempt");
-const Session = require("./session");
 const ReportHistory = require("./reportHistory");
 
 const models = {
@@ -29,7 +28,6 @@ const models = {
     WorkSubmission,
     WorkReview,
     LoginAttempt,
-    Session,
     ReportHistory,
 };
 

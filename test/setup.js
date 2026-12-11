@@ -6,7 +6,7 @@ const { createApp } = require("../app");
 function suite({ technicians = false } = {}) {
     const ctx = {};
     let ready = false;
-    beforeAll(async () => {
+    before(async () => {
         if (
             process.env.NODE_ENV !== "test" ||
             process.env.TEST_DB_NAME !== "fixon_test" ||
@@ -19,7 +19,7 @@ function suite({ technicians = false } = {}) {
         await ctx.db.sequelize.authenticate();
         ctx.app = createApp(ctx.db);
         ready = true;
-    }, 15000);
+    });
     beforeEach(async () => {
         if (!ready) return;
         // The database name is checked before destructive test-only synchronization.
@@ -71,11 +71,11 @@ function suite({ technicians = false } = {}) {
                 delete: (url) => agent.delete(url).set("X-CSRF-Token", token),
             };
         }
-    }, 15000);
+    });
     afterEach(async () => {
         if (ctx.app) await new Promise((resolve) => ctx.app.locals.sessionStore.clear(resolve));
     });
-    afterAll(async () => {
+    after(async () => {
         if (ctx.db) await ctx.db.sequelize.close();
     });
     return ctx;

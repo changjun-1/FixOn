@@ -14,7 +14,7 @@ KAKAO_CLIENT_SECRET=
 ```
 
 `APP_URL`은 브라우저에서 여는 사이트 주소입니다. localhost와 127.0.0.1을 혼용하지 않습니다.
-배포할 때는 실제 HTTPS 주소로 바꿉니다. 설정 후 서버를 재시작합니다.
+설정 후 서버를 재시작합니다.
 키가 없는 서비스는 버튼 클릭 시 준비 중 안내를 표시합니다.
 
 ## 카카오
@@ -27,8 +27,6 @@ Redirect URI에 다음 값을 등록합니다.
 ```text
 http://localhost:3000/auth/kakao/callback
 ```
-
-배포 시 실제 HTTPS 사이트 주소의 `/auth/kakao/callback`을 등록합니다.
 
 ## 계정과 보안
 

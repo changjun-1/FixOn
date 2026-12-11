@@ -19,7 +19,6 @@ const workOrderRouter = require("./routes/workOrder");
 const indexRouter = require("./routes");
 const { csrf } = require("./routes/helpers");
 const limitLocalLogin = require("./passport/loginRateLimit");
-const { MySQLSessionStore } = require("./passport/sessionStore");
 
 function createApp(db = database) {
     if (!process.env.SECRET || process.env.SECRET.length < 32)
@@ -28,14 +27,12 @@ function createApp(db = database) {
     app.set("port", Number(process.env.PORT || 3000));
     const authentication = passportConfig(db, db === database ? passport : new passport.Passport());
     app.locals.passport = authentication;
-    const deployed = process.env.NODE_ENV === "production";
-    if (deployed) app.set("trust proxy", 1);
     app.disable("x-powered-by");
     app.set("view engine", "html");
     nunjucks.configure(path.join(__dirname, "views"), {
         autoescape: true,
         express: app,
-        watch: !deployed && process.env.NODE_ENV !== "test",
+        watch: process.env.NODE_ENV === "development" || !process.env.NODE_ENV,
     });
     if (process.env.NODE_ENV !== "test") app.use(morgan("dev"));
     app.use((req, res, next) => {
@@ -55,10 +52,7 @@ function createApp(db = database) {
         express.urlencoded({ extended: false, limit: "64kb" }),
         cookieParser(),
     );
-    const persistent = deployed || process.env.SESSION_STORE === "mysql";
-    const store = persistent
-        ? new MySQLSessionStore(db.Session)
-        : new session.MemoryStore();
+    const store = new session.MemoryStore();
     app.locals.sessionStore = store;
     app.use(
         session({
@@ -70,7 +64,7 @@ function createApp(db = database) {
             cookie: {
                 httpOnly: true,
                 sameSite: "lax",
-                secure: deployed,
+                secure: process.env.NODE_ENV === "production",
                 maxAge: 1000 * 60 * 60 * 4,
             },
         }),

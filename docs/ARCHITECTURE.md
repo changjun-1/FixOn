@@ -39,6 +39,7 @@ Express와 Nunjucks, Sequelize 모델을 사용하는 수업 기본 구조다. �
 - routes/workOrder.js에 정비 API와 그 라우터에서만 사용하는 상태 전이, 행 잠금, 재고 처리를 둔다.
 - routes/facility.js에 시설 API와 같은 시설·분류의 고장 현황 및 재신고 조회를 둔다.
 - routes/helpers.js에 라우터들이 공유하는 권한, 조회, 페이지네이션, 이력 기록을 둔다. 이력에는 업무 필드만 저장한다.
+- test/api.js는 업무별 HTTP 테스트를, test/unit.js는 모델과 앱 초기화 테스트를 담는다. Mocha·Chai와 Supertest를 사용한다.
 - public/js/manage-view.js는 공통 폼 도구, manage-forms.js는 기능별 입력 폼,
   manage-tables.js는 목록 표시, manage.js는 조회·이벤트·저장 흐름을 담당한다.
 - 담당자 배정은 실제 정비 수행자를 기록하는 기능이다. 일반 회원에게 관리자 작업 권한을 부여하지 않는다.

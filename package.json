@@ -9,9 +9,9 @@
     "dev": "nodemon app.js",
     "db:prepare": "node config/prepare-database.js",
     "seed": "node config/seed.js",
-    "test": "jest --runInBand",
-    "test-unit": "jest --runInBand test/unit.test.js",
-    "test-api": "jest --runInBand --testPathIgnorePatterns=unit.test.js",
+    "test": "mocha --require ./test/env.js --timeout 20000 test/api.js test/unit.js",
+    "test-unit": "mocha --require ./test/env.js --timeout 20000 test/unit.js",
+    "test-api": "mocha --require ./test/env.js --timeout 20000 test/api.js",
     "check": "node test/check.js"
   },
   "dependencies": {
@@ -29,15 +29,10 @@
     "sequelize": "^6.37.7"
   },
   "devDependencies": {
-    "jest": "^30.0.0",
+    "chai": "^4.5.0",
+    "mocha": "^11.0.0",
     "nodemon": "^3.1.0",
     "supertest": "^7.1.0"
-  },
-  "jest": {
-    "testEnvironment": "node",
-    "setupFiles": [
-      "<rootDir>/test/env.js"
-    ]
   },
   "overrides": {
     "passport-kakao": {
